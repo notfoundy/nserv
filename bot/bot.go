@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,31 +25,95 @@ type Bot struct {
 	nserv   *Nserv
 	session *discordgo.Session
 	monitor Monitor
+	speaker *Speaker
+	chatter *Chatter
+	now     func() time.Time
 	kick    chan struct{}
 
-	mu   sync.Mutex
-	last Snapshot
+	// Only used by Watch.
+	crashes    map[string][]time.Time
+	lastActive time.Time
+
+	mu      sync.Mutex
+	last    Snapshot
+	lastUse time.Time
+	uses    map[string][]time.Time // by user ID
 }
 
-func NewBot(cfg Config, nserv *Nserv, session *discordgo.Session) *Bot {
-	return &Bot{cfg: cfg, nserv: nserv, session: session, kick: make(chan struct{}, 1)}
+func NewBot(cfg Config, nserv *Nserv, session *discordgo.Session, speaker *Speaker) *Bot {
+	return &Bot{
+		cfg:     cfg,
+		nserv:   nserv,
+		session: session,
+		speaker: speaker,
+		chatter: NewChatter(speaker),
+		now:     func() time.Time { return time.Now().In(cfg.Location) },
+		kick:    make(chan struct{}, 1),
+		crashes: make(map[string][]time.Time),
+		uses:    make(map[string][]time.Time),
+	}
 }
 
-var commands = []*discordgo.ApplicationCommand{
-	{Name: "status", Description: "Show the state of the game servers"},
-	{
-		Name:        "switch",
-		Description: "Stop the active game and start another one",
-		Options: []*discordgo.ApplicationCommandOption{{
-			Type:         discordgo.ApplicationCommandOptionString,
-			Name:         "game",
-			Description:  "Game to start",
-			Required:     true,
-			Autocomplete: true,
-		}},
-	},
-	{Name: "stop", Description: "Stop and back up the active game"},
-	{Name: "update", Description: "Back up, update and restart the active game"},
+var eventKeys = map[EventKind]string{
+	EventStarting:     "event.starting",
+	EventReady:        "event.ready",
+	EventStopped:      "event.stopped",
+	EventCrashed:      "event.crashed",
+	EventUnresponsive: "event.unresponsive",
+	EventRecovered:    "event.recovered",
+}
+
+var phaseKeys = map[Phase]string{
+	PhaseStopped:      "phase.stopped",
+	PhaseStarting:     "phase.starting",
+	PhaseReady:        "phase.ready",
+	PhaseUnresponsive: "phase.unresponsive",
+	PhaseCrashed:      "phase.crashed",
+}
+
+// commands returns the slash commands. Discord shows each person the descriptions in their own
+// language, whatever the language of the bot.
+func commands() ([]*discordgo.ApplicationCommand, error) {
+	speakers := make(map[string]*Speaker)
+	for _, lang := range languages() {
+		speaker, err := NewSpeaker(lang)
+		if err != nil {
+			return nil, err
+		}
+		speakers[lang] = speaker
+	}
+	describe := func(key string) (string, map[discordgo.Locale]string) {
+		localized := make(map[discordgo.Locale]string)
+		for locale := range discordgo.Locales {
+			// "es" also serves es-ES and es-419, unless they have their own file.
+			base, _, _ := strings.Cut(string(locale), "-")
+			if speaker := cmp.Or(speakers[string(locale)], speakers[base]); speaker != nil {
+				localized[locale] = speaker.Say(key, nil)
+			}
+		}
+		return speakers[defaultLanguage].Say(key, nil), localized
+	}
+	command := func(name string, options ...*discordgo.ApplicationCommandOption) *discordgo.ApplicationCommand {
+		description, localized := describe("command." + name)
+		return &discordgo.ApplicationCommand{
+			Name:                     name,
+			Description:              description,
+			DescriptionLocalizations: &localized,
+			Options:                  options,
+		}
+	}
+	description, localized := describe("command.switch.game")
+	game := &discordgo.ApplicationCommandOption{
+		Type:                     discordgo.ApplicationCommandOptionString,
+		Name:                     "game",
+		Description:              description,
+		DescriptionLocalizations: localized,
+		Required:                 true,
+		Autocomplete:             true,
+	}
+	return []*discordgo.ApplicationCommand{
+		command("status"), command("switch", game), command("stop"), command("update"),
+	}, nil
 }
 
 // Watch polls nserv until ctx is done, so actions made over SSH are announced too.
@@ -59,9 +124,7 @@ func (b *Bot) Watch(ctx context.Context) {
 		if snap, err := b.status(ctx); err != nil {
 			slog.Error("cannot read the state", "error", err)
 		} else {
-			for _, event := range b.monitor.Observe(snap) {
-				b.announce(eventLine(event))
-			}
+			b.observe(snap)
 		}
 		select {
 		case <-ctx.Done():
@@ -70,6 +133,57 @@ func (b *Bot) Watch(ctx context.Context) {
 		case <-b.kick:
 		}
 	}
+}
+
+// observe announces what changed since the last snapshot.
+func (b *Bot) observe(snap Snapshot) {
+	now := b.now()
+	active, hasActive := snap.Active()
+	var away time.Duration
+	if hasActive && !b.lastActive.IsZero() {
+		away = now.Sub(b.lastActive)
+	}
+	if hasActive {
+		b.lastActive = now
+	}
+
+	for _, event := range b.monitor.Observe(snap) {
+		text := b.speaker.Say(eventKeys[event.Kind], Params{"Game": event.Game})
+		moment := Moment{Now: now, Away: away}
+		switch event.Kind {
+		case EventCrashed:
+			b.crashes[event.Game] = append(since(b.crashes[event.Game], now.Add(-crashWindow)), now)
+			moment.Crashes = len(b.crashes[event.Game])
+		case EventUnresponsive:
+			b.announce(text)
+			continue
+		}
+		b.announce(b.chatter.With(text, moment))
+	}
+
+	if hasActive && active.State == "running" && !snap.Busy {
+		b.mu.Lock()
+		lastUse := b.lastUse
+		b.mu.Unlock()
+		if nudge := b.chatter.Nudge(now, lastUse, active.Name); nudge != "" {
+			b.announce(nudge)
+		}
+	}
+}
+
+// since keeps the times after start.
+func since(times []time.Time, start time.Time) []time.Time {
+	return slices.DeleteFunc(times, func(t time.Time) bool { return t.Before(start) })
+}
+
+// used records a command and returns how many this person sent recently.
+func (b *Bot) used(userID string) int {
+	now := b.now()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.lastUse = now
+	b.uses[userID] = append(since(b.uses[userID], now.Add(-spamWindow)), now)
+	return len(b.uses[userID])
 }
 
 func (b *Bot) status(ctx context.Context) (Snapshot, error) {
@@ -132,6 +246,7 @@ func gameOption(i *discordgo.InteractionCreate) string {
 
 func (b *Bot) command(i *discordgo.InteractionCreate) {
 	action := i.ApplicationCommandData().Name
+	uses := b.used(i.Member.User.ID)
 	data := &discordgo.InteractionResponseData{}
 	// Confirmations are ephemeral: only the person who ran the command sees the buttons.
 	if action != "status" {
@@ -145,110 +260,110 @@ func (b *Bot) command(i *discordgo.InteractionCreate) {
 	switch {
 	case err != nil:
 		slog.Error("cannot read the state", "error", err)
-		b.edit(i, lineStatusFailed, nil)
+		b.edit(i, b.speaker.Say("status.failed", nil), nil)
 	case action == "status":
-		b.edit(i, statusText(snap), nil)
+		b.edit(i, b.chatter.With(b.statusText(snap), Moment{Now: b.now(), Commands: uses}), nil)
 	case !b.allowed(i.Member):
-		b.edit(i, lineNotAllowed, nil)
+		b.edit(i, b.speaker.Say("refuse.role", nil), nil)
 	default:
-		game, question, refusal := plan(snap, action, gameOption(i))
+		game, refusal := plan(snap, action, gameOption(i))
 		if refusal != "" {
-			b.edit(i, refusal, nil)
+			b.edit(i, b.speaker.Say(refusal, Params{"Game": game}), nil)
 			return
 		}
-		b.edit(i, question, confirmButtons(action, game))
+		b.edit(i, b.speaker.Say("confirm."+action, Params{"Game": game}), b.confirmButtons(action, game))
 	}
 }
 
-// plan checks an action against the current state: it returns the game concerned and the question
-// to ask, or a refusal.
-func plan(snap Snapshot, action, game string) (target, question, refusal string) {
+// plan checks an action against the current state: it returns the game concerned and, if the action
+// makes no sense, the key of the refusal.
+func plan(snap Snapshot, action, game string) (target, refusal string) {
 	if snap.Busy {
-		return "", "", lineBusy
+		return game, "refuse.busy"
 	}
-	active, hasActive := snap.Active()
 	if action == "switch" {
 		g, ok := snap.Find(game)
 		if !ok {
-			return "", "", lineUnknownGame
+			return game, "refuse.unknown_game"
 		}
 		if g.State == "running" {
-			return "", "", fmt.Sprintf(lineActive, game)
+			return game, "refuse.already_active"
 		}
-		return game, fmt.Sprintf(lineConfirmSwitch, game), ""
+		return game, ""
 	}
 	// nserv only sees running games as active.
-	if !hasActive || active.State != "running" {
-		return "", "", lineNoActive
+	active, ok := snap.Active()
+	if !ok || active.State != "running" {
+		return "", "refuse.no_active"
 	}
-	if action == "update" {
-		return active.Name, fmt.Sprintf(lineConfirmUpdate, active.Name), ""
-	}
-	return active.Name, fmt.Sprintf(lineConfirmStop, active.Name), ""
+	return active.Name, ""
 }
 
-func statusText(snap Snapshot) string {
+func (b *Bot) statusText(snap Snapshot) string {
 	if len(snap.Games) == 0 {
-		return lineNoGames
+		return b.speaker.Say("status.empty", nil)
 	}
-	var text strings.Builder
-	text.WriteString(lineStatusIntro + "\n")
+	lines := []string{b.speaker.Say("status.intro", nil)}
 	for _, g := range snap.Games {
-		fmt.Fprintf(&text, "- **%s**: %s\n", g.Name, phaseLabels[phaseOf(g)])
+		lines = append(lines, fmt.Sprintf("- **%s**: %s", g.Name, b.speaker.Say(phaseKeys[phaseOf(g)], nil)))
 	}
 	if snap.Busy {
-		text.WriteString("An operation is in progress.\n")
+		lines = append(lines, b.speaker.Say("status.busy", nil))
 	}
-	return text.String()
+	return strings.Join(lines, "\n")
 }
 
-func confirmButtons(action, game string) []discordgo.MessageComponent {
+func (b *Bot) confirmButtons(action, game string) []discordgo.MessageComponent {
 	return []discordgo.MessageComponent{discordgo.ActionsRow{Components: []discordgo.MessageComponent{
-		discordgo.Button{Label: "Confirm", Style: discordgo.DangerButton, CustomID: action + ":" + game},
-		discordgo.Button{Label: "Cancel", Style: discordgo.SecondaryButton, CustomID: "cancel"},
+		discordgo.Button{
+			Label:    b.speaker.Say("button.confirm", nil),
+			Style:    discordgo.DangerButton,
+			CustomID: action + ":" + game,
+		},
+		discordgo.Button{
+			Label:    b.speaker.Say("button.cancel", nil),
+			Style:    discordgo.SecondaryButton,
+			CustomID: "cancel",
+		},
 	}}}
 }
 
 func (b *Bot) button(i *discordgo.InteractionCreate) {
 	action, game, _ := strings.Cut(i.MessageComponentData().CustomID, ":")
-	reply := lineCancelled
+	reply := "confirm.cancelled"
 	if action != "cancel" {
 		reply = b.launch(i.Member, action, game)
 	}
 	b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{
-		Content:    reply,
+		Content:    b.speaker.Say(reply, Params{"Game": game, "Channel": b.cfg.ChannelID}),
 		Components: []discordgo.MessageComponent{},
 	})
 }
 
-// launch starts a confirmed action and returns the answer for the person who confirmed it.
+// launch starts a confirmed action and returns the key of the answer for the person who confirmed it.
 func (b *Bot) launch(member *discordgo.Member, action, game string) string {
 	if !b.allowed(member) {
-		return lineNotAllowed
+		return "refuse.role"
 	}
 	b.mu.Lock()
 	_, known := b.last.Find(game)
 	active, _ := b.last.Active()
 	b.mu.Unlock()
 	if !known {
-		return lineUnknownGame
+		return "refuse.unknown_game"
 	}
 
-	var args []string
-	var launched string
+	args := []string{action}
 	switch action {
 	case "switch":
-		args, launched = []string{"switch", game}, lineLaunchSwitch
-	case "stop":
-		args, launched = []string{"stop"}, lineLaunchStop
-	case "update":
-		args, launched = []string{"update"}, lineLaunchUpdate
+		args = append(args, game)
+	case "stop", "update":
 	default:
-		return lineCancelled
+		return "confirm.cancelled"
 	}
 	// stop and update act on the active game, which may have changed since the question.
 	if action != "switch" && active.Name != game {
-		return lineNoActive
+		return "refuse.no_active"
 	}
 
 	announced := make(chan struct{})
@@ -257,26 +372,26 @@ func (b *Bot) launch(member *discordgo.Member, action, game string) string {
 		b.finished(action, game, err)
 	}, args...)
 	if errors.Is(err, ErrBusy) {
-		return lineBusy
+		return "refuse.busy"
 	}
 	if err != nil {
 		slog.Error("cannot run nserv", "error", err)
-		return fmt.Sprintf(lineFailed, action, game)
+		return "failed." + action
 	}
 	slog.Info("operation started", "action", action, "game", game, "user", member.User.ID)
 	go func() {
 		defer close(announced)
-		b.announce(fmt.Sprintf(launched, member.User.Mention(), game))
+		b.announce(b.speaker.Say("launch."+action, Params{"User": member.User.Mention(), "Game": game}))
 	}()
-	return fmt.Sprintf(lineAccepted, b.cfg.ChannelID)
+	return "confirm.accepted"
 }
 
 func (b *Bot) finished(action, game string, err error) {
 	if err != nil {
 		slog.Error("operation failed", "action", action, "game", game, "error", err)
-		b.announce(failureText(action, game, err))
+		b.announce(b.failureText(action, game, err))
 	} else if action == "update" {
-		b.announce(fmt.Sprintf(lineUpdated, game))
+		b.announce(b.speaker.Say("done.update", Params{"Game": game}))
 	}
 	select {
 	case b.kick <- struct{}{}:
@@ -284,8 +399,8 @@ func (b *Bot) finished(action, game string, err error) {
 	}
 }
 
-func failureText(action, game string, err error) string {
-	text := fmt.Sprintf(lineFailed, action, game)
+func (b *Bot) failureText(action, game string, err error) string {
+	text := b.speaker.Say("failed."+action, Params{"Game": game})
 	var failure *OperationError
 	if !errors.As(err, &failure) || len(failure.Messages) == 0 {
 		return text

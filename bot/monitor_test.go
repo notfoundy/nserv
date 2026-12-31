@@ -60,16 +60,3 @@ func TestObserve(t *testing.T) {
 		})
 	}
 }
-
-func TestEveryEventAndPhaseHasText(t *testing.T) {
-	for kind := EventStarting; kind <= EventRecovered; kind++ {
-		if len(eventLines[kind]) == 0 {
-			t.Errorf("no line for event %d", kind)
-		}
-	}
-	for phase := PhaseStopped; phase <= PhaseCrashed; phase++ {
-		if phaseLabels[phase] == "" {
-			t.Errorf("no label for phase %d", phase)
-		}
-	}
-}

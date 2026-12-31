@@ -44,8 +44,9 @@ func testBot(t *testing.T, cfg Config, nserv *Nserv) (*Bot, transport) {
 	}
 	sent := make(transport, 10)
 	session.Client = &http.Client{Transport: sent}
-	cfg.ChannelID = "1"
-	bot := NewBot(cfg, nserv, session)
+	cfg.ChannelID, cfg.Location = "1", time.UTC
+	bot := NewBot(cfg, nserv, session, speaker(t, "en"))
+	bot.chatter.intn = func(int) int { return 1 } // no remarks
 	bot.last = snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
 	return bot, sent
 }
@@ -97,7 +98,7 @@ func TestLaunchPermissions(t *testing.T) {
 			bot, sent := testBot(t, Config{AllowedRoleID: tt.role}, n)
 			reply := bot.launch(tt.member, "switch", "b")
 			if !tt.allowed {
-				if _, err := os.Stat(calls); reply != lineNotAllowed || err == nil {
+				if _, err := os.Stat(calls); reply != "refuse.role" || err == nil {
 					t.Errorf("should be refused, got %q", reply)
 				}
 				return
@@ -117,9 +118,9 @@ func TestLaunchRefusals(t *testing.T) {
 	n, calls := fakeNserv(t, "")
 	bot, _ := testBot(t, Config{}, n)
 	for _, tt := range []struct{ action, game, want string }{
-		{"switch", "../x", lineUnknownGame},
-		{"stop", "b", lineNoActive},
-		{"restore", "a", lineCancelled},
+		{"switch", "../x", "refuse.unknown_game"},
+		{"stop", "b", "refuse.no_active"},
+		{"restore", "a", "confirm.cancelled"},
 	} {
 		if got := bot.launch(member(), tt.action, tt.game); got != tt.want {
 			t.Errorf("%s %s: got %q", tt.action, tt.game, got)
@@ -134,7 +135,7 @@ func TestLaunchFailureAndBusy(t *testing.T) {
 	n, _ := fakeNserv(t, `sleep 0.3; echo "password=hunter2"; printf '\033[1;31m✗\033[0m Switch cancelled, a is active again.\n' >&2; exit 1`)
 	bot, sent := testBot(t, Config{}, n)
 	bot.launch(member(), "switch", "b")
-	if got := bot.launch(member(), "stop", "a"); got != lineBusy {
+	if got := bot.launch(member(), "stop", "a"); got != "refuse.busy" {
 		t.Errorf("expected busy, got %q", got)
 	}
 	receive(t, sent) // launch message
@@ -152,25 +153,63 @@ func TestPlan(t *testing.T) {
 		target, refusal    string
 	}{
 		{"switch", "switch", "b", running, "b", ""},
-		{"already active", "switch", "a", running, "", "already active"},
-		{"unknown", "switch", "zzz", running, "", "don't know"},
+		{"already active", "switch", "a", running, "a", "refuse.already_active"},
+		{"unknown", "switch", "zzz", running, "zzz", "refuse.unknown_game"},
 		{"stop", "stop", "", running, "a", ""},
-		{"nothing to update", "update", "", snap(game("a", "absent", "none", 0)), "", "No game"},
-		{"busy", "stop", "", Snapshot{Busy: true, Games: running.Games}, "", "already running"},
+		{"nothing to update", "update", "", snap(game("a", "absent", "none", 0)), "", "refuse.no_active"},
+		{"busy", "stop", "", Snapshot{Busy: true, Games: running.Games}, "", "refuse.busy"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			target, question, refusal := plan(tt.snap, tt.action, tt.game)
-			if target != tt.target || !strings.Contains(refusal, tt.refusal) || (question == "") != (tt.refusal != "") {
-				t.Errorf("got %q, %q, %q", target, question, refusal)
+			if target, refusal := plan(tt.snap, tt.action, tt.game); target != tt.target || refusal != tt.refusal {
+				t.Errorf("got %q, %q", target, refusal)
 			}
 		})
 	}
 }
 
 func TestFailureTextFitsInAMessage(t *testing.T) {
-	text := failureText("switch", "a", &OperationError{Messages: []string{strings.Repeat("é`", 3000)}, Err: errors.New("x")})
+	bot, _ := testBot(t, Config{}, nil)
+	text := bot.failureText("switch", "a", &OperationError{Messages: []string{strings.Repeat("é`", 3000)}, Err: errors.New("x")})
 	if len([]rune(text)) > 2000 || strings.Count(text, "```") != 2 {
 		t.Errorf("bad message of %d characters", len([]rune(text)))
 	}
+}
+
+func TestObserveRemarks(t *testing.T) {
+	bot, sent := testBot(t, Config{}, nil)
+	first := func(int) int { return 0 } // always a remark, always the first one
+	bot.chatter.intn, bot.speaker.intn = first, first
+	now := time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC)
+	bot.now = func() time.Time { return now }
+	running, absent := snap(game("a", "running", "healthy", 0)), snap(game("a", "absent", "none", 0))
+	crashed := snap(game("a", "exited", "none", 0))
+	step := func(s Snapshot, wait time.Duration, want ...string) {
+		t.Helper()
+		now = now.Add(wait)
+		bot.observe(s)
+		for _, text := range want {
+			if message := receive(t, sent); !strings.Contains(message, text) {
+				t.Errorf("got %s, want %q", message, text)
+			}
+		}
+		if len(sent) > 0 {
+			t.Errorf("unexpected message: %s", <-sent)
+		}
+	}
+	step(running, 0)
+	step(absent, time.Minute, "is stopped")
+	step(running, 5*24*time.Hour, "It's been a while")
+	step(crashed, time.Minute, "crashed")
+	step(absent, time.Minute, "is stopped")
+	step(running, time.Minute, "is ready")
+	step(crashed, time.Minute, "Again.")
+	step(absent, time.Minute, "is stopped")
+	step(running, time.Minute, "is ready")
+
+	// 2 a.m., with someone around: one nudge, not two.
+	now = time.Date(2027, 1, 6, 1, 59, 0, 0, time.UTC)
+	bot.used("42")
+	step(running, time.Minute, "It's 02:00 and **a** is still running")
+	step(running, time.Minute)
 }

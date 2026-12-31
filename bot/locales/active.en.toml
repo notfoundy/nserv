@@ -1,0 +1,80 @@
+# Everything Saba-chan says. The facts (game, state, error) always stay explicit; only the tone
+# around them varies. Numbered keys (.1, .2...) are variants, picked at random.
+
+"command.status" = "Show the state of the game servers"
+"command.switch" = "Stop the active game and start another one"
+"command.switch.game" = "Game to start"
+"command.stop" = "Stop and back up the active game"
+"command.update" = "Back up, update and restart the active game"
+
+"button.confirm" = "Confirm"
+"button.cancel" = "Cancel"
+
+"phase.stopped" = "stopped"
+"phase.starting" = "starting"
+"phase.ready" = "ready"
+"phase.unresponsive" = "running, but not responding"
+"phase.crashed" = "crashed"
+
+"status.intro.1" = "Here. I was looking at it anyway."
+"status.intro.2" = "Since you ask."
+"status.busy" = "An operation is in progress."
+"status.empty" = "No games are set up."
+"status.failed" = "I couldn't read the state of the servers. Details are in my logs."
+
+"refuse.busy" = "Another operation is already running. One thing at a time."
+"refuse.role" = "You don't have the role for that. I don't make the rules. Well, not this one."
+"refuse.no_active" = "No game is active, so there is nothing to do."
+"refuse.unknown_game" = "I don't know that game. Pick one from the list."
+"refuse.already_active" = "**{{.Game}}** is already active. Look before you ask."
+
+"confirm.switch" = "Switch to **{{.Game}}**? The active game will be stopped and backed up, and anyone playing will be disconnected."
+"confirm.stop" = "Stop and back up **{{.Game}}**? Anyone playing will be disconnected."
+"confirm.update" = "Back up, update and restart **{{.Game}}**? Anyone playing will be disconnected."
+"confirm.cancelled" = "Cancelled. Make up your mind next time."
+"confirm.accepted" = "Fine. Follow along in <#{{.Channel}}>."
+
+"launch.switch" = "{{.User}} asked for a switch to **{{.Game}}**. Fine, I'm on it."
+"launch.stop" = "{{.User}} asked me to stop **{{.Game}}**. Backing it up first, obviously."
+"launch.update" = "{{.User}} asked for an update of **{{.Game}}**. Backing it up first, obviously."
+
+"done.update" = "**{{.Game}}** is updated and restarting. You're welcome."
+
+"failed.switch" = "The switch to **{{.Game}}** failed. I'm as annoyed as you are."
+"failed.stop" = "Stopping **{{.Game}}** failed. I'm as annoyed as you are."
+"failed.update" = "The update of **{{.Game}}** failed. I'm as annoyed as you are."
+
+"event.starting.1" = "**{{.Game}}** is starting. It takes the time it takes, staring at me won't help."
+"event.starting.2" = "**{{.Game}}** is starting. I'll say when it's ready. Not that I was going to wait for it."
+"event.ready.1" = "**{{.Game}}** is ready. I had some free time, that's all."
+"event.ready.2" = "**{{.Game}}** is ready. You could at least pretend to be impressed."
+"event.ready.3" = "**{{.Game}}** is ready. Go on, don't make it wait."
+"event.stopped.1" = "**{{.Game}}** is stopped. Finally, some quiet."
+"event.stopped.2" = "**{{.Game}}** is stopped. I'll keep the saves warm."
+"event.crashed.1" = "**{{.Game}}** crashed. I'm keeping an eye on it. Someone has to."
+"event.crashed.2" = "**{{.Game}}** crashed. It wasn't me. I'll tell you if it comes back."
+"event.unresponsive" = "**{{.Game}}** is running but not responding. I already tried glaring at it."
+"event.recovered.1" = "**{{.Game}}** is stable again. I wasn't worried."
+"event.recovered.2" = "**{{.Game}}** is stable again. You can stop holding your breath."
+
+# Added now and then to an answer or an announcement: see chatter.go.
+"chatter.night.1" = "It's {{.Time}}. Beds exist, you know."
+"chatter.night.2" = "{{.Time}}, really? I don't sleep, but you're supposed to."
+"chatter.night.3" = "I'm not saying you should go to bed. I'm saying it's {{.Time}}."
+"chatter.early.1" = "Up already, or not in bed yet? Don't answer."
+"chatter.early.2" = "It's {{.Time}}. Have some breakfast first."
+"chatter.friday.1" = "Friday evening. I suppose I'm not getting any rest."
+"chatter.friday.2" = "It's Friday. I kept the evening free. By chance."
+"chatter.weekend.1" = "The weekend, and you spend it here. I'm not complaining."
+"chatter.weekend.2" = "Remember to go outside at some point. The server will still be there."
+"chatter.spam.1" = "You again. I heard you the first time."
+"chatter.spam.2" = "At this rate, I'll start charging per command."
+"chatter.crash_again.1" = "Again. I'm starting to take it personally."
+"chatter.crash_again.2" = "That's not the first time today. Someone should read the logs."
+"chatter.comeback.1" = "It's been a while. I hadn't noticed."
+"chatter.comeback.2" = "So you do remember this place. Good."
+
+# Sent on its own, at most once a night.
+"nudge.night.1" = "It's {{.Time}} and **{{.Game}}** is still running. Maybe it's time to sleep. Just saying."
+"nudge.night.2" = "{{.Time}}. **{{.Game}}** will still be there tomorrow. You, in that state, I'm less sure."
+"nudge.night.3" = "It's {{.Time}}. Save **{{.Game}}** and go to bed. I'll watch the server."
