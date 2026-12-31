@@ -1,6 +1,6 @@
 services:
   satisfactory:
-    # No official image: see "Choosing images" in README.md. This is the image version, not the game version.
+    # No official image: see README.md. This is the image version, not the game version.
     image: docker.io/robtme/satisfactory-server:v1.10.0@sha256:e33f39a824fa2093e1e2e27954be8df0f7276a816d93f5da8cdc1ddcd0d8e4d6
     restart: unless-stopped
     stop_grace_period: 2m
