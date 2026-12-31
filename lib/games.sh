@@ -13,7 +13,7 @@ games() {
 
 require_game() {
     [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$ROOT/games/$1/compose.yml" ]] ||
-        die "Unknown game: '$1'. See ./game.sh list."
+        die "Unknown game: '$1'. See ./nserv list."
 }
 
 active_games() {

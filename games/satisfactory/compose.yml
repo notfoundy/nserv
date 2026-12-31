@@ -17,7 +17,7 @@ services:
       - "7777:7777/udp"
       - "8888:8888/tcp"
     volumes:
-      - ${GAME_DATA_DIR:?run through ./game.sh}:/config:z
+      - ${GAME_DATA_DIR:?run through ./nserv}:/config:z
     healthcheck:
       test: ["CMD", "bash", "/home/steam/healthcheck.sh"]
       interval: 30s

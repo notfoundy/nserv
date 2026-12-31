@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# One cmd_* function per ./game.sh command.
+# One cmd_* function per ./nserv command.
 
 cmd_list() {
     local game
@@ -23,7 +23,7 @@ cmd_status() {
 }
 
 cmd_switch() {
-    [[ $# -eq 1 ]] || die "Usage: ./game.sh switch <game>"
+    [[ $# -eq 1 ]] || die "Usage: ./nserv switch <game>"
     local target="$1" game previous="" others=()
     require_game "$target"
     lock
@@ -49,7 +49,7 @@ cmd_switch() {
         stop_game "$target" || true
         rollback "$previous"
     fi
-    info "$target is running. Follow the startup with: ./game.sh logs"
+    info "$target is running. Follow the startup with: ./nserv logs"
 }
 
 rollback() {
@@ -100,7 +100,7 @@ cmd_backup() {
 }
 
 cmd_restore() {
-    [[ $# -eq 2 ]] || die "Usage: ./game.sh restore <game> <archive>"
+    [[ $# -eq 2 ]] || die "Usage: ./nserv restore <game> <archive>"
     local game="$1" archive="$ROOT/backups/$1/$2" was_active=false answer
     require_game "$game"
     [[ -f "$archive" ]] || archive="$2"

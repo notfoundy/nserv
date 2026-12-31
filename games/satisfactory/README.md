@@ -29,15 +29,15 @@ In `.env`:
 | `PUID` / `PGID`       | Owner of the files in `data/`               |
 
 The name and passwords only apply on the first start: change them in-game afterwards. For the rest,
-run `./game.sh update` after a change.
+run `./nserv update` after a change.
 
 ## Playing
 
-1. The first start downloads several GB: follow it with `./game.sh logs`.
+1. The first start downloads several GB: follow it with `./nserv logs`.
 2. In-game: _Server Manager_ → _Add Server_ → VPS IP, port 7777.
 3. Save in-game before stopping or switching.
 
-After a game patch, run `./game.sh update`.
+After a game patch, run `./nserv update`.
 
 ## Image
 

@@ -24,5 +24,5 @@ compose() {
 
 lock() {
     exec 9>"$ROOT/.lock"
-    flock -n 9 || die "Another ./game.sh command is already running."
+    flock -n 9 || die "Another ./nserv command is already running."
 }

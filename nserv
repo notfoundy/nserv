@@ -17,7 +17,7 @@ source "$ROOT/lib/commands.sh"
 
 usage() {
     cat <<'USAGE'
-Usage: ./game.sh <command>
+Usage: ./nserv <command>
 
   list                       available games (* = active)
   status                     state of the active game
