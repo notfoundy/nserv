@@ -3,3 +3,5 @@
 /.lock
 /.worktrees/
 .env
+/bot/saba-chan
+/bot/last-run.log

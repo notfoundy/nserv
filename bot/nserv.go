@@ -1,0 +1,140 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"regexp"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const statusTimeout = 20 * time.Second
+
+var ErrBusy = errors.New("another operation is already running")
+
+type Game struct {
+	Name     string `json:"name"`
+	State    string `json:"state"`
+	Health   string `json:"health"`
+	Restarts int    `json:"restarts"`
+}
+
+// Snapshot is the output of "nserv status --json".
+type Snapshot struct {
+	Busy  bool   `json:"busy"`
+	Games []Game `json:"games"`
+}
+
+func (s Snapshot) Find(name string) (Game, bool) {
+	for _, g := range s.Games {
+		if g.Name == name {
+			return g, true
+		}
+	}
+	return Game{}, false
+}
+
+// Active returns the game nserv would act on. A crashed game counts, but running ones come first.
+func (s Snapshot) Active() (Game, bool) {
+	var active Game
+	found := false
+	for _, g := range s.Games {
+		if g.State == "running" {
+			return g, true
+		}
+		if !found && phaseOf(g) != PhaseStopped {
+			active, found = g, true
+		}
+	}
+	return active, found
+}
+
+// Nserv runs the nserv command, one operation at a time.
+type Nserv struct {
+	Path    string
+	LogPath string
+	running sync.Mutex
+}
+
+func (n *Nserv) Status(ctx context.Context) (Snapshot, error) {
+	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
+	defer cancel()
+	var snap Snapshot
+	var stderr strings.Builder
+	cmd := exec.CommandContext(ctx, n.Path, "status", "--json")
+	cmd.Stderr = &stderr
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return snap, fmt.Errorf("nserv status: %w: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	if err := json.Unmarshal(out, &snap); err != nil {
+		return snap, fmt.Errorf("nserv status: %w", err)
+	}
+	return snap, nil
+}
+
+// OperationError carries the error messages printed by nserv.
+type OperationError struct {
+	Messages []string
+	Err      error
+}
+
+func (e *OperationError) Error() string {
+	return fmt.Sprintf("%v: %s", e.Err, strings.Join(e.Messages, " / "))
+}
+
+// Start launches an operation and calls done with its result. It returns ErrBusy if one is running.
+func (n *Nserv) Start(done func(error), args ...string) error {
+	if !n.running.TryLock() {
+		return ErrBusy
+	}
+	// A file rather than a pipe, and its own session: nserv must survive a restart of the bot.
+	log, err := os.OpenFile(n.LogPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		n.running.Unlock()
+		return err
+	}
+	cmd := exec.Command(n.Path, args...)
+	cmd.Stdout, cmd.Stderr = log, log
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	err = cmd.Start()
+	log.Close()
+	if err != nil {
+		n.running.Unlock()
+		return err
+	}
+	go func() {
+		err := cmd.Wait()
+		if err != nil {
+			err = &OperationError{Messages: errorMessages(n.LogPath), Err: err}
+		}
+		n.running.Unlock()
+		done(err)
+	}()
+	return nil
+}
+
+var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// errorMessages keeps only nserv's own error lines: the rest may contain game logs, not meant for
+// a public channel.
+func errorMessages(path string) []string {
+	out, err := os.ReadFile(path)
+	if err != nil {
+		return nil
+	}
+	var messages []string
+	for line := range strings.Lines(ansi.ReplaceAllString(string(out), "")) {
+		if message, ok := strings.CutPrefix(strings.TrimSpace(line), "✗ "); ok {
+			messages = append(messages, strings.TrimSuffix(message, " Last logs:"))
+		}
+	}
+	return messages
+}

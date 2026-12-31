@@ -30,6 +30,7 @@ Each game has its own README in `games/<game>/`, with its settings and the ports
 | ---------------------------------- | ------------------------------------------- |
 | `./nserv list`                     | List the games (`*` = active)               |
 | `./nserv status`                   | Show the active game                        |
+| `./nserv status --json`            | State of every game, for scripts            |
 | `./nserv switch <game>`            | Back up the active game, start another one  |
 | `./nserv stop`                     | Stop and back up the active game            |
 | `./nserv update`                   | Back up, update and restart the active game |
@@ -40,6 +41,11 @@ Each game has its own README in `games/<game>/`, with its settings and the ports
 If a game crashes right after a `switch`, the previous one is restarted.
 
 The last 7 backups of each game are kept, on the VPS only: copy some elsewhere from time to time.
+
+## Discord bot
+
+Saba-chan lets your friends check and switch games from Discord, and announces when a game is ready
+or crashes. It is optional: see [bot/README.md](bot/README.md).
 
 ## Adding a game
 

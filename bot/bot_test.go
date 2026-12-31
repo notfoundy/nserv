@@ -1,0 +1,176 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+// fakeNserv records its arguments in calls, then runs body.
+func fakeNserv(t *testing.T, body string) (*Nserv, string) {
+	t.Helper()
+	dir := t.TempDir()
+	calls := filepath.Join(dir, "calls")
+	path := filepath.Join(dir, "nserv")
+	script := "#!/bin/sh\necho \"$*\" >>'" + calls + "'\n" + body + "\n"
+	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	return &Nserv{Path: path, LogPath: filepath.Join(dir, "log")}, calls
+}
+
+type transport chan string
+
+func (c transport) RoundTrip(r *http.Request) (*http.Response, error) {
+	body, _ := io.ReadAll(r.Body)
+	c <- string(body)
+	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
+}
+
+// testBot returns a bot whose messages go to the channel instead of Discord.
+func testBot(t *testing.T, cfg Config, nserv *Nserv) (*Bot, transport) {
+	t.Helper()
+	session, err := discordgo.New("Bot test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sent := make(transport, 10)
+	session.Client = &http.Client{Transport: sent}
+	cfg.ChannelID = "1"
+	bot := NewBot(cfg, nserv, session)
+	bot.last = snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
+	return bot, sent
+}
+
+func receive(t *testing.T, sent transport) string {
+	t.Helper()
+	select {
+	case message := <-sent:
+		return message
+	case <-time.After(5 * time.Second):
+		t.Fatal("no message sent")
+		return ""
+	}
+}
+
+func member(roles ...string) *discordgo.Member {
+	return &discordgo.Member{User: &discordgo.User{ID: "42"}, Roles: roles}
+}
+
+func TestStatus(t *testing.T) {
+	n, _ := fakeNserv(t, `echo '{"busy":true,"games":[{"name":"a","state":"running","health":"healthy","restarts":2}]}'`)
+	got, err := n.Status(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Busy || len(got.Games) != 1 || got.Games[0] != game("a", "running", "healthy", 2) {
+		t.Errorf("unexpected snapshot: %+v", got)
+	}
+
+	n, _ = fakeNserv(t, "echo oops >&2; exit 1")
+	if _, err := n.Status(context.Background()); err == nil || !strings.Contains(err.Error(), "oops") {
+		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestLaunchPermissions(t *testing.T) {
+	tests := []struct {
+		name, role string
+		member     *discordgo.Member
+		allowed    bool
+	}{
+		{"open to all", "", member(), true},
+		{"role missing", "7", member("8"), false},
+		{"role present", "7", member("8", "7"), true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			n, calls := fakeNserv(t, "")
+			bot, sent := testBot(t, Config{AllowedRoleID: tt.role}, n)
+			reply := bot.launch(tt.member, "switch", "b")
+			if !tt.allowed {
+				if _, err := os.Stat(calls); reply != lineNotAllowed || err == nil {
+					t.Errorf("should be refused, got %q", reply)
+				}
+				return
+			}
+			if message := receive(t, sent); !strings.Contains(message, "asked for a switch to **b**") {
+				t.Errorf("unexpected message: %s", message)
+			}
+			<-bot.kick
+			if got, _ := os.ReadFile(calls); string(got) != "switch b\n" {
+				t.Errorf("unexpected call: %q", got)
+			}
+		})
+	}
+}
+
+func TestLaunchRefusals(t *testing.T) {
+	n, calls := fakeNserv(t, "")
+	bot, _ := testBot(t, Config{}, n)
+	for _, tt := range []struct{ action, game, want string }{
+		{"switch", "../x", lineUnknownGame},
+		{"stop", "b", lineNoActive},
+		{"restore", "a", lineCancelled},
+	} {
+		if got := bot.launch(member(), tt.action, tt.game); got != tt.want {
+			t.Errorf("%s %s: got %q", tt.action, tt.game, got)
+		}
+	}
+	if _, err := os.Stat(calls); err == nil {
+		t.Error("nserv should not have been called")
+	}
+}
+
+func TestLaunchFailureAndBusy(t *testing.T) {
+	n, _ := fakeNserv(t, `sleep 0.3; echo "password=hunter2"; printf '\033[1;31m✗\033[0m Switch cancelled, a is active again.\n' >&2; exit 1`)
+	bot, sent := testBot(t, Config{}, n)
+	bot.launch(member(), "switch", "b")
+	if got := bot.launch(member(), "stop", "a"); got != lineBusy {
+		t.Errorf("expected busy, got %q", got)
+	}
+	receive(t, sent) // launch message
+	failure := receive(t, sent)
+	if !strings.Contains(failure, "Switch cancelled, a is active again.") || strings.Contains(failure, "hunter2") {
+		t.Errorf("unexpected message: %s", failure)
+	}
+}
+
+func TestPlan(t *testing.T) {
+	running := snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
+	tests := []struct {
+		name, action, game string
+		snap               Snapshot
+		target, refusal    string
+	}{
+		{"switch", "switch", "b", running, "b", ""},
+		{"already active", "switch", "a", running, "", "already active"},
+		{"unknown", "switch", "zzz", running, "", "don't know"},
+		{"stop", "stop", "", running, "a", ""},
+		{"nothing to update", "update", "", snap(game("a", "absent", "none", 0)), "", "No game"},
+		{"busy", "stop", "", Snapshot{Busy: true, Games: running.Games}, "", "already running"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			target, question, refusal := plan(tt.snap, tt.action, tt.game)
+			if target != tt.target || !strings.Contains(refusal, tt.refusal) || (question == "") != (tt.refusal != "") {
+				t.Errorf("got %q, %q, %q", target, question, refusal)
+			}
+		})
+	}
+}
+
+func TestFailureTextFitsInAMessage(t *testing.T) {
+	text := failureText("switch", "a", &OperationError{Messages: []string{strings.Repeat("é`", 3000)}, Err: errors.New("x")})
+	if len([]rune(text)) > 2000 || strings.Count(text, "```") != 2 {
+		t.Errorf("bad message of %d characters", len([]rune(text)))
+	}
+}

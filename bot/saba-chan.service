@@ -1,0 +1,15 @@
+# systemd user unit. Adjust the paths if the repo is not in ~/nserv.
+[Unit]
+Description=Saba-chan, Discord bot for nserv
+
+[Service]
+WorkingDirectory=%h/nserv/bot
+EnvironmentFile=%h/nserv/bot/.env
+ExecStart=%h/nserv/bot/saba-chan
+Restart=always
+RestartSec=10
+# Restarting the bot must not kill a switch in progress.
+KillMode=process
+
+[Install]
+WantedBy=default.target
