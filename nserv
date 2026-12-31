@@ -20,7 +20,7 @@ usage() {
 Usage: ./nserv <command>
 
   list                       available games (* = active)
-  status                     state of the active game
+  status [--json]            state of the active game (--json: all games, for scripts)
   switch <game>              stop and back up the active game, start <game>
   stop                       stop and back up the active game
   update                     back up, update and restart the active game

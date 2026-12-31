@@ -31,6 +31,27 @@ load_active() {
     [[ -z "$out" ]] || mapfile -t ACTIVE <<<"$out"
 }
 
+# JSON fields for one game. With several containers, the one in the worst shape wins.
+game_state() {
+    local ids id line status restarts health
+    local game_status=absent game_health=none total=0
+    ids="$(engine ps --all --quiet --filter "label=com.docker.compose.project=game-$1")" || return 1
+    for id in $ids; do
+        line="$(engine inspect --format \
+            '{{.State.Status}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \
+            "$id")" || return 1
+        read -r status restarts health <<<"$line"
+        total=$((total + restarts))
+        if [[ "$game_status" == absent || "$status" != running ]]; then game_status="$status"; fi
+        case "$health" in
+            unhealthy) game_health=unhealthy ;;
+            starting) [[ "$game_health" == unhealthy ]] || game_health=starting ;;
+            healthy) [[ "$game_health" != none ]] || game_health=healthy ;;
+        esac
+    done
+    printf '"state":"%s","health":"%s","restarts":%d' "$game_status" "$game_health" "$total"
+}
+
 resolve_game() {
     if [[ -n "${1:-}" ]]; then
         require_game "$1"

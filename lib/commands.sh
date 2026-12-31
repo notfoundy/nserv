@@ -11,6 +11,11 @@ cmd_list() {
 
 cmd_status() {
     local game
+    case "${1:-}" in
+        "") ;;
+        --json) status_json; return ;;
+        *) die "Usage: ./nserv status [--json]" ;;
+    esac
     load_active
     if [[ ${#ACTIVE[@]} -eq 0 ]]; then
         echo "No active game."
@@ -20,6 +25,21 @@ cmd_status() {
         echo "Active game: $game"
         compose "$game" ps
     done
+}
+
+# Read by the Discord bot. Includes stopped containers: "nserv stop" removes them, so one that is
+# still there but not running has crashed or was stopped by other means.
+status_json() {
+    local list game state busy=false separator=""
+    if is_locked; then busy=true; fi
+    list="$(games)"
+    printf '{"busy":%s,"games":[' "$busy"
+    for game in $list; do
+        state="$(game_state "$game")" || die "Cannot inspect $game."
+        printf '%s{"name":"%s",%s}' "$separator" "$game" "$state"
+        separator=","
+    done
+    printf ']}\n'
 }
 
 cmd_switch() {

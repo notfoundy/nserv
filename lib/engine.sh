@@ -24,5 +24,16 @@ compose() {
 
 lock() {
     exec 9>"$ROOT/.lock"
-    flock -n 9 || die "Another ./nserv command is already running."
+    # Retry for a moment: is_locked holds the lock for an instant. BusyBox flock has no -w.
+    local _
+    for _ in 1 2 3 4; do
+        if flock -n 9; then return; fi
+        sleep 0.5
+    done
+    die "Another ./nserv command is already running."
+}
+
+is_locked() {
+    [[ -f "$ROOT/.lock" ]] || return 1
+    ! flock -s -n "$ROOT/.lock" true
 }
