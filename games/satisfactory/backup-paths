@@ -1,0 +1,3 @@
+# Paths relative to data/satisfactory/, one per line.
+# gamefiles/ is excluded: Steam can always download it again.
+saved
