@@ -34,10 +34,11 @@ type Bot struct {
 	crashes    map[string][]time.Time
 	lastActive time.Time
 
-	mu      sync.Mutex
-	last    Snapshot
-	lastUse time.Time
-	uses    map[string][]time.Time // by user ID
+	mu           sync.Mutex
+	last         Snapshot
+	lastUse      time.Time
+	lastUseGuild string
+	uses         map[string][]time.Time // by user ID
 }
 
 func NewBot(cfg Config, nserv *Nserv, session *discordgo.Session, speaker *Speaker) *Bot {
@@ -163,10 +164,10 @@ func (b *Bot) observe(snap Snapshot) {
 
 	if hasActive && active.State == "running" && !snap.Busy {
 		b.mu.Lock()
-		lastUse := b.lastUse
+		lastUse, guildID := b.lastUse, b.lastUseGuild
 		b.mu.Unlock()
 		if nudge := b.chatter.Nudge(now, lastUse, active.Name); nudge != "" {
-			b.announce(nudge)
+			b.send(guildID, nudge)
 		}
 	}
 }
@@ -177,11 +178,11 @@ func since(times []time.Time, start time.Time) []time.Time {
 }
 
 // used records a command and returns how many this person sent recently.
-func (b *Bot) used(userID string) int {
+func (b *Bot) used(guildID, userID string) int {
 	now := b.now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	b.lastUse = now
+	b.lastUse, b.lastUseGuild = now, guildID
 	b.uses[userID] = append(since(b.uses[userID], now.Add(-spamWindow)), now)
 	return len(b.uses[userID])
 }
@@ -196,18 +197,26 @@ func (b *Bot) status(ctx context.Context) (Snapshot, error) {
 	return snap, err
 }
 
+// announce sends the message to every server.
 func (b *Bot) announce(content string) {
-	_, err := b.session.ChannelMessageSendComplex(b.cfg.ChannelID, &discordgo.MessageSend{
+	for guildID := range b.cfg.Channels {
+		b.send(guildID, content)
+	}
+}
+
+func (b *Bot) send(guildID, content string) {
+	channelID := b.cfg.Channels[guildID]
+	_, err := b.session.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
 		Content:         content,
 		AllowedMentions: &discordgo.MessageAllowedMentions{},
 	})
 	if err != nil {
-		slog.Error("cannot send the message", "content", content, "error", err)
+		slog.Error("cannot send the message", "channel", channelID, "content", content, "error", err)
 	}
 }
 
 func (b *Bot) HandleInteraction(_ *discordgo.Session, i *discordgo.InteractionCreate) {
-	if i.GuildID != b.cfg.GuildID || i.Member == nil {
+	if b.cfg.Channels[i.GuildID] == "" || i.Member == nil {
 		return
 	}
 	switch i.Type {
@@ -246,7 +255,7 @@ func gameOption(i *discordgo.InteractionCreate) string {
 
 func (b *Bot) command(i *discordgo.InteractionCreate) {
 	action := i.ApplicationCommandData().Name
-	uses := b.used(i.Member.User.ID)
+	uses := b.used(i.GuildID, i.Member.User.ID)
 	data := &discordgo.InteractionResponseData{}
 	// Confirmations are ephemeral: only the person who ran the command sees the buttons.
 	if action != "status" {
@@ -332,16 +341,16 @@ func (b *Bot) button(i *discordgo.InteractionCreate) {
 	action, game, _ := strings.Cut(i.MessageComponentData().CustomID, ":")
 	reply := "confirm.cancelled"
 	if action != "cancel" {
-		reply = b.launch(i.Member, action, game)
+		reply = b.launch(i.GuildID, i.Member, action, game)
 	}
 	b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{
-		Content:    b.speaker.Say(reply, Params{"Game": game, "Channel": b.cfg.ChannelID}),
+		Content:    b.speaker.Say(reply, Params{"Game": game, "Channel": b.cfg.Channels[i.GuildID]}),
 		Components: []discordgo.MessageComponent{},
 	})
 }
 
 // launch starts a confirmed action and returns the key of the answer for the person who confirmed it.
-func (b *Bot) launch(member *discordgo.Member, action, game string) string {
+func (b *Bot) launch(guildID string, member *discordgo.Member, action, game string) string {
 	if !b.allowed(member) {
 		return "refuse.role"
 	}
@@ -378,10 +387,17 @@ func (b *Bot) launch(member *discordgo.Member, action, game string) string {
 		slog.Error("cannot run nserv", "error", err)
 		return "failed." + action
 	}
-	slog.Info("operation started", "action", action, "game", game, "user", member.User.ID)
+	slog.Info("operation started", "action", action, "game", game, "user", member.User.ID, "server", guildID)
 	go func() {
 		defer close(announced)
-		b.announce(b.speaker.Say("launch."+action, Params{"User": member.User.Mention(), "Game": game}))
+		for id := range b.cfg.Channels {
+			// Discord can't show a mention where the person is not a member.
+			user := member.DisplayName()
+			if id == guildID {
+				user = member.User.Mention()
+			}
+			b.send(id, b.speaker.Say("launch."+action, Params{"User": user, "Game": game}))
+		}
 	}()
 	return "confirm.accepted"
 }
@@ -413,7 +429,9 @@ func (b *Bot) failureText(action, game string, err error) string {
 }
 
 func (b *Bot) allowed(member *discordgo.Member) bool {
-	return b.cfg.AllowedRoleID == "" || slices.Contains(member.Roles, b.cfg.AllowedRoleID)
+	return len(b.cfg.AllowedRoleIDs) == 0 || slices.ContainsFunc(member.Roles, func(role string) bool {
+		return slices.Contains(b.cfg.AllowedRoleIDs, role)
+	})
 }
 
 func (b *Bot) respond(i *discordgo.InteractionCreate, kind discordgo.InteractionResponseType, data *discordgo.InteractionResponseData) bool {

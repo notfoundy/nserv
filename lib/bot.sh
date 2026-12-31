@@ -79,7 +79,7 @@ bot_download() {
 bot_configure() {
     [[ -f "$BOT_DIR/.env" ]] || install -m 600 "$BOT_DIR/.env.example" "$BOT_DIR/.env"
     bot_ask DISCORD_TOKEN "Bot token (hidden)" '^[A-Za-z0-9._-]+$' --silent
-    bot_ask CHANNEL_ID "Channel ID" '^[0-9]+$'
+    bot_ask CHANNEL_ID "Channel ID (one per Discord server, separated by commas)" '^[0-9]+(,[0-9]+)*$'
 }
 
 bot_ask() {

@@ -10,9 +10,9 @@ games keep running and `./nserv` still works over SSH.
 | `/stop`          | Stop and back up the active game           |
 | `/update`        | Back up, update and restart the active one |
 
-The last three ask for a confirmation. Saba-chan also announces in a channel when a game starts, is
-ready, stops, crashes or recovers, including after a command run over SSH (checked every 30 s). Now
-and then, she adds a remark of her own.
+The last three ask for a confirmation. Saba-chan also announces in a channel of each
+Discord server when a game starts, is ready, stops, crashes or recovers, including after a command
+run over SSH (checked every 30 s). Now and then, she adds a remark of her own.
 
 `logs`, `backup` and `restore` are only available over SSH.
 
@@ -35,9 +35,9 @@ You need systemd and `curl`. As the user who runs `nserv`:
 ./nserv bot install
 ```
 
-It downloads the latest release, asks for the token and the channel ID, then installs and starts a
-systemd user service. It may ask for your `sudo` password, to keep the bot running when you are
-logged out. It can be run again safely: the configuration is kept.
+It downloads the latest release, asks for the token and the channel IDs (separated by commas), then
+installs and starts a systemd user service. It may ask for your `sudo` password, to keep the bot
+running when you are logged out. It can be run again safely: the configuration is kept.
 
 ## Maintenance
 
@@ -59,10 +59,25 @@ In `bot/.env`. Run `systemctl --user restart saba-chan` after a change.
 | Variable          | Role                                                       |
 | ----------------- | ---------------------------------------------------------- |
 | `DISCORD_TOKEN`   | Bot token. Leaked? Reset it in the developer portal        |
-| `CHANNEL_ID`      | Channel for the announcements                              |
-| `ALLOWED_ROLE_ID` | Role required to switch, stop and update. Empty: everyone  |
+| `CHANNEL_ID`      | Announcement channels, one per server, separated by commas |
+| `ALLOWED_ROLE_ID` | Roles allowed to switch, stop and update. Empty: everyone  |
 | `BOT_LANG`        | Language of the messages: `fr` or `en`                     |
 | `TZ`              | Time zone, for the remarks about the time (`Europe/Paris`) |
+
+## Several Discord servers
+
+Every server controls the same games and is told about every switch, stop and update, wherever it was
+asked, as well as crashes, error details included. The answer to `/status` stays where it was asked.
+
+Without `ALLOWED_ROLE_ID`, anyone on any server can stop a game while others play. Once it is set,
+one of the listed roles is enough, and a server without any role in the list can only use `/status`.
+
+To add a server, invite the bot with the same URL, add the ID of a channel to `CHANNEL_ID`
+(`CHANNEL_ID=1234,5678`) and restart the service. A channel the bot can't use is reported in the
+logs and ignored until the next restart.
+
+To remove a server, remove its channel ID, restart the service, then kick the bot: otherwise its
+commands stay visible there but no longer answer.
 
 ## Development
 

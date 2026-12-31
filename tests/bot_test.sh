@@ -44,11 +44,11 @@ expect_binary() { [[ "$(cat "$BOT_BINARY")" == "$1" ]] || fail "$2"; }
 release v1
 if nserv update; then fail "update without install should fail"; fi
 
-# The first channel ID is invalid and must be asked again.
-nserv install <<<$'my.secret-token_1\nnot-a-number\n1234' || fail "install"
+# The first two channel lists are invalid and must be asked again.
+nserv install <<<$'my.secret-token_1\nnot-a-number\n1234,\n1234,5678' || fail "install"
 expect_binary v1 "install"
 grep -qx 'DISCORD_TOKEN=my.secret-token_1' "$APP/bot/.env" || fail "token not saved"
-grep -qx 'CHANNEL_ID=1234' "$APP/bot/.env" || fail "channel not saved"
+grep -qx 'CHANNEL_ID=1234,5678' "$APP/bot/.env" || fail "channel not saved"
 [[ "$(stat -c %a "$APP/bot/.env")" == 600 ]] || fail ".env is readable by others"
 ! grep -q 'my.secret' "$TMP/out" || fail "token displayed"
 grep -qxF "ExecStart=\"${APP//%/%%}/bot/saba-chan\"" "$TMP/config/systemd/user/saba-chan.service" ||

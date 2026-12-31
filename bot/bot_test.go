@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -29,11 +30,17 @@ func fakeNserv(t *testing.T, body string) (*Nserv, string) {
 
 type transport chan string
 
+type roundTrip func(*http.Request) (*http.Response, error)
+
+func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 func (c transport) RoundTrip(r *http.Request) (*http.Response, error) {
 	body, _ := io.ReadAll(r.Body)
 	c <- string(body)
 	return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
 }
+
+const home = "10" // server ID
 
 // testBot returns a bot whose messages go to the channel instead of Discord.
 func testBot(t *testing.T, cfg Config, nserv *Nserv) (*Bot, transport) {
@@ -44,7 +51,10 @@ func testBot(t *testing.T, cfg Config, nserv *Nserv) (*Bot, transport) {
 	}
 	sent := make(transport, 10)
 	session.Client = &http.Client{Transport: sent}
-	cfg.ChannelID, cfg.Location = "1", time.UTC
+	cfg.Location = time.UTC
+	if cfg.Channels == nil {
+		cfg.Channels = map[string]string{home: "1"}
+	}
 	bot := NewBot(cfg, nserv, session, speaker(t, "en"))
 	bot.chatter.intn = func(int) int { return 1 } // no remarks
 	bot.last = snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
@@ -84,19 +94,21 @@ func TestStatus(t *testing.T) {
 
 func TestLaunchPermissions(t *testing.T) {
 	tests := []struct {
-		name, role string
-		member     *discordgo.Member
-		allowed    bool
+		name    string
+		roles   []string
+		member  *discordgo.Member
+		allowed bool
 	}{
-		{"open to all", "", member(), true},
-		{"role missing", "7", member("8"), false},
-		{"role present", "7", member("8", "7"), true},
+		{"open to all", nil, member(), true},
+		{"role missing", []string{"7", "9"}, member("8"), false},
+		{"role present", []string{"7"}, member("8", "7"), true},
+		{"one of the roles", []string{"7", "8"}, member("8"), true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			n, calls := fakeNserv(t, "")
-			bot, sent := testBot(t, Config{AllowedRoleID: tt.role}, n)
-			reply := bot.launch(tt.member, "switch", "b")
+			bot, sent := testBot(t, Config{AllowedRoleIDs: tt.roles}, n)
+			reply := bot.launch(home, tt.member, "switch", "b")
 			if !tt.allowed {
 				if _, err := os.Stat(calls); reply != "refuse.role" || err == nil {
 					t.Errorf("should be refused, got %q", reply)
@@ -122,7 +134,7 @@ func TestLaunchRefusals(t *testing.T) {
 		{"stop", "b", "refuse.no_active"},
 		{"restore", "a", "confirm.cancelled"},
 	} {
-		if got := bot.launch(member(), tt.action, tt.game); got != tt.want {
+		if got := bot.launch(home, member(), tt.action, tt.game); got != tt.want {
 			t.Errorf("%s %s: got %q", tt.action, tt.game, got)
 		}
 	}
@@ -134,8 +146,8 @@ func TestLaunchRefusals(t *testing.T) {
 func TestLaunchFailureAndBusy(t *testing.T) {
 	n, _ := fakeNserv(t, `sleep 0.3; echo "password=hunter2"; printf '\033[1;31m✗\033[0m Switch cancelled, a is active again.\n' >&2; exit 1`)
 	bot, sent := testBot(t, Config{}, n)
-	bot.launch(member(), "switch", "b")
-	if got := bot.launch(member(), "stop", "a"); got != "refuse.busy" {
+	bot.launch(home, member(), "switch", "b")
+	if got := bot.launch(home, member(), "stop", "a"); got != "refuse.busy" {
 		t.Errorf("expected busy, got %q", got)
 	}
 	receive(t, sent) // launch message
@@ -209,7 +221,92 @@ func TestObserveRemarks(t *testing.T) {
 
 	// 2 a.m., with someone around: one nudge, not two.
 	now = time.Date(2027, 1, 6, 1, 59, 0, 0, time.UTC)
-	bot.used("42")
+	bot.used(home, "42")
 	step(running, time.Minute, "It's 02:00 and **a** is still running")
 	step(running, time.Minute)
+}
+
+func TestSeveralServers(t *testing.T) {
+	const away = "20"
+	n, calls := fakeNserv(t, `case "$1" in
+status) echo '{"games":[{"name":"a","state":"running","health":"healthy"},{"name":"b","state":"absent"}]}' ;;
+update) exit 1 ;;
+esac`)
+	bot, _ := testBot(t, Config{Channels: map[string]string{home: "1", away: "2"}}, n)
+	bot.now = func() time.Time { return time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC) }
+	requests := make(chan string, 20)
+	bot.session.Client = &http.Client{Transport: roundTrip(func(r *http.Request) (*http.Response, error) {
+		body, _ := io.ReadAll(r.Body)
+		requests <- r.URL.Path + " " + string(body)
+		// The first server refuses the announcements.
+		if strings.HasSuffix(r.URL.Path, "/channels/1/messages") {
+			return nil, errors.New("refused")
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
+	})}
+	// expect checks everything sent so far, in any order: pairs of a path and a text.
+	expect := func(step string, want ...[2]string) {
+		t.Helper()
+		var got []string
+		for range want {
+			select {
+			case r := <-requests:
+				got = append(got, r)
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s: missing message, got %q", step, got)
+			}
+		}
+		for len(requests) > 0 {
+			t.Errorf("%s: unexpected message: %s", step, <-requests)
+		}
+		for _, w := range want {
+			if !slices.ContainsFunc(got, func(r string) bool {
+				path, body, _ := strings.Cut(r, " ")
+				return strings.HasSuffix(path, w[0]) && strings.Contains(body, w[1])
+			}) {
+				t.Errorf("%s: no %q in %s, got %q", step, w[1], w[0], got)
+			}
+		}
+	}
+	interact := func(guildID string, kind discordgo.InteractionType, data discordgo.InteractionData) {
+		person := member()
+		person.User.Username = "Alice"
+		bot.HandleInteraction(nil, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
+			ID: "5", AppID: "6", Token: "token", GuildID: guildID, Member: person, Type: kind, Data: data,
+		}})
+	}
+	click := func(guildID, customID string) {
+		interact(guildID, discordgo.InteractionMessageComponent, discordgo.MessageComponentInteractionData{CustomID: customID})
+	}
+	const callback, homeChannel, awayChannel = "/callback", "/channels/1/messages", "/channels/2/messages"
+
+	click("30", "switch:b")
+	if _, err := os.Stat(calls); err == nil {
+		t.Error("an unknown server should be ignored")
+	}
+	expect("unknown server")
+
+	// Only answered where it was asked, not announced.
+	interact(away, discordgo.InteractionApplicationCommand, discordgo.ApplicationCommandInteractionData{Name: "status"})
+	expect("status", [2]string{callback, ""}, [2]string{"/webhooks/6/token/messages/@original", "**a**"})
+
+	// Everyone is told about a switch, even if one server refuses the message.
+	click(away, "switch:b")
+	<-bot.kick
+	expect("switch", [2]string{callback, "#2"}, [2]string{homeChannel, "Alice asked"}, [2]string{awayChannel, "@42"})
+
+	click(away, "update:a")
+	<-bot.kick
+	expect("failed update", [2]string{callback, "#2"},
+		[2]string{homeChannel, "Alice asked"}, [2]string{awayChannel, "@42"},
+		[2]string{homeChannel, "**a**"}, [2]string{awayChannel, "**a**"})
+
+	// A nudge follows a recent command, possibly a status: it stays on the server of that command.
+	bot.last = snap(game("a", "running", "healthy", 0))
+	bot.observe(bot.last)
+	bot.now = func() time.Time { return time.Date(2027, 1, 6, 2, 0, 0, 0, time.UTC) }
+	bot.used(away, "42")
+	bot.chatter.intn = func(int) int { return 0 }
+	bot.observe(bot.last)
+	expect("nudge", [2]string{awayChannel, "02:00"})
 }
