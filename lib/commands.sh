@@ -1,0 +1,130 @@
+# shellcheck shell=bash
+# One cmd_* function per ./game.sh command.
+
+cmd_list() {
+    local game
+    load_active
+    while read -r game; do
+        if [[ " ${ACTIVE[*]-} " == *" $game "* ]]; then echo "* $game"; else echo "  $game"; fi
+    done < <(games)
+}
+
+cmd_status() {
+    local game
+    load_active
+    if [[ ${#ACTIVE[@]} -eq 0 ]]; then
+        echo "No active game."
+        return
+    fi
+    for game in "${ACTIVE[@]}"; do
+        echo "Active game: $game"
+        compose "$game" ps
+    done
+}
+
+cmd_switch() {
+    [[ $# -eq 1 ]] || die "Usage: ./game.sh switch <game>"
+    local target="$1" game previous="" others=()
+    require_game "$target"
+    lock
+    load_active
+    for game in "${ACTIVE[@]}"; do
+        [[ "$game" == "$target" ]] || others+=("$game")
+    done
+    if [[ ${#ACTIVE[@]} -gt 0 && ${#others[@]} -eq 0 ]]; then
+        info "$target is already active."
+        return
+    fi
+
+    prepare "$target"
+    for game in "${others[@]}"; do
+        previous="$game"
+        if ! stop_game "$game" || ! backup_game "$game"; then
+            rollback "$game"
+        fi
+        prune_backups "$game"
+    done
+
+    if ! start_game "$target"; then
+        stop_game "$target" || true
+        rollback "$previous"
+    fi
+    info "$target is running. Follow the startup with: ./game.sh logs"
+}
+
+rollback() {
+    [[ -n "$1" ]] || die "Startup failed, no game is active."
+    err "Switch failed, going back to $1"
+    start_game "$1" || die "$1 could not be restarted either. No game is active."
+    die "Switch cancelled, $1 is active again."
+}
+
+cmd_stop() {
+    local game
+    lock
+    load_active
+    [[ ${#ACTIVE[@]} -gt 0 ]] || { info "No active game."; return; }
+    ensure_helper
+    for game in "${ACTIVE[@]}"; do
+        stop_game "$game" || die "Cannot stop $game."
+        backup_game "$game" || die "$game is stopped, but was not backed up."
+        prune_backups "$game"
+    done
+}
+
+cmd_update() {
+    lock
+    resolve_game ""
+    prepare "$GAME"
+    stop_game "$GAME" || die "Cannot stop $GAME."
+    if ! backup_game "$GAME"; then
+        start_game "$GAME" || die "Both the backup and the restart of $GAME failed."
+        die "Update cancelled because the backup failed, $GAME was restarted."
+    fi
+    prune_backups "$GAME"
+    start_game "$GAME" || die "$GAME fails to restart. Its saves are in backups/$GAME/."
+    info "$GAME was restarted."
+}
+
+cmd_logs() {
+    resolve_game "${1:-}"
+    compose "$GAME" logs --follow --tail 100
+}
+
+cmd_backup() {
+    lock
+    resolve_game "${1:-}"
+    ensure_helper
+    backup_game "$GAME" || exit 1
+    prune_backups "$GAME"
+}
+
+cmd_restore() {
+    [[ $# -eq 2 ]] || die "Usage: ./game.sh restore <game> <archive>"
+    local game="$1" archive="$ROOT/backups/$1/$2" was_active=false answer
+    require_game "$game"
+    [[ -f "$archive" ]] || archive="$2"
+    [[ -f "$archive" ]] || die "Archive not found: $2"
+    gzip -t "$archive" || die "Corrupt archive: $archive"
+    lock
+    load_active
+    [[ " ${ACTIVE[*]-} " != *" $game "* ]] || was_active=true
+    load_backup_paths "$game"
+    ensure_helper
+
+    read -r -p "Replace the current saves of $game with $(basename "$archive")? [y/N] " answer || true
+    [[ "$answer" == [yY] ]] || die "Restore cancelled."
+
+    if $was_active; then stop_game "$game" || die "Cannot stop $game."; fi
+    if ! backup_game "$game" "pre-restore-"; then
+        if $was_active; then start_game "$game" || err "$game could not be restarted."; fi
+        die "Restore cancelled: the current state could not be backed up."
+    fi
+
+    if ! extract_backup "$game" "$archive"; then
+        if $was_active; then start_game "$game" || err "$game could not be restarted."; fi
+        die "Restore failed."
+    fi
+    info "Saves of $game restored."
+    if $was_active; then start_game "$game" || die "$game fails to restart."; fi
+}
