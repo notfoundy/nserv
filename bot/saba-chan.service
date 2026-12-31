@@ -1,11 +1,12 @@
-# systemd user unit. Adjust the paths if the repo is not in ~/nserv.
+# systemd user unit, installed by "./nserv bot install", which replaces @BOT_DIR@.
 [Unit]
 Description=Saba-chan, Discord bot for nserv
 
 [Service]
-WorkingDirectory=%h/nserv/bot
-EnvironmentFile=%h/nserv/bot/.env
-ExecStart=%h/nserv/bot/saba-chan
+Type=notify
+WorkingDirectory=@BOT_DIR@
+EnvironmentFile=@BOT_DIR@/.env
+ExecStart="@BOT_DIR@/saba-chan"
 Restart=always
 RestartSec=10
 # Restarting the bot must not kill a switch in progress.

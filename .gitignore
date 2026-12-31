@@ -4,4 +4,7 @@
 /.worktrees/
 .env
 /bot/saba-chan
+/bot/saba-chan.new
+/bot/saba-chan.old
 /bot/last-run.log
+/bot/dist/

@@ -37,6 +37,7 @@ Each game has its own README in `games/<game>/`, with its settings and the ports
 | `./nserv logs [game]`              | Follow the logs                             |
 | `./nserv backup [game]`            | Back up without stopping                    |
 | `./nserv restore <game> <archive>` | Restore an archive from `backups/<game>/`   |
+| `./nserv bot install`              | Install the Discord bot, see below          |
 
 If a game crashes right after a `switch`, the previous one is restarted.
 

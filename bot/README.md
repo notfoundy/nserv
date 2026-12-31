@@ -11,60 +11,74 @@ games keep running and `./nserv` still works over SSH.
 | `/update`        | Back up, update and restart the active one |
 
 The last three ask for a confirmation. Saba-chan also announces in a channel when a game starts, is
-ready, stops, crashes or recovers, including after a command run over SSH (checked every 30 s).
+ready, stops, crashes or recovers, including after a command run over SSH (checked every 30 s). Now
+and then, she adds a remark of her own.
 
 `logs`, `backup` and `restore` are only available over SSH.
 
-## 1. Create the bot on Discord
+## Create the bot on Discord
 
 1. On the [developer portal](https://discord.com/developers/applications): _New Application_, name it
    Saba-chan.
-2. _Bot_: set the avatar, then _Reset Token_ and keep the token for step 3.
+2. _Bot_: set the avatar, then _Reset Token_ and keep the token for the installation.
 3. _OAuth2_ → _URL Generator_: check `bot` and `applications.commands`, then _View Channels_ and
    _Send Messages_. Open the generated URL to invite the bot.
 4. If the announcement channel is private, give the bot access to it.
+5. In Discord, turn on _Settings_ → _Advanced_ → _Developer Mode_, then right-click the channel →
+   _Copy Channel ID_.
 
-## 2. Build
+## Install on the VPS
 
-On your computer, from `bot/`, with Go 1.25 or later (`GOARCH=arm64` for an ARM VPS):
-
-```sh
-CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o saba-chan .
-scp saba-chan <vps>:nserv/bot/saba-chan.new
-```
-
-## 3. Install on the VPS
-
-As the user who runs `nserv`, not root. These commands assume the repo is in `~/nserv`; otherwise,
-adjust the paths in `saba-chan.service`.
+You need systemd and `curl`. As the user who runs `nserv`:
 
 ```sh
-cd ~/nserv/bot
-mv saba-chan.new saba-chan
-cp .env.example .env
-chmod 600 .env
-vim .env
-mkdir -p ~/.config/systemd/user
-cp saba-chan.service ~/.config/systemd/user/
-systemctl --user daemon-reload
-systemctl --user enable --now saba-chan
-sudo loginctl enable-linger "$USER"
+./nserv bot install
 ```
 
-The last command keeps the bot running when you are not logged in.
-
-| Variable          | Role                                                      |
-| ----------------- | --------------------------------------------------------- |
-| `DISCORD_TOKEN`   | Bot token. Leaked? Reset it in the developer portal       |
-| `GUILD_ID`        | Discord server where the commands work                    |
-| `CHANNEL_ID`      | Channel for the announcements                             |
-| `ALLOWED_ROLE_ID` | Role required to switch, stop and update. Empty: everyone |
+It downloads the latest release, asks for the token and the channel ID, then installs and starts a
+systemd user service. It may ask for your `sudo` password, to keep the bot running when you are
+logged out. It can be run again safely: the configuration is kept.
 
 ## Maintenance
 
-- Logs: `journalctl --user -u saba-chan -f`. Output of the last operation: `bot/last-run.log`.
-- Update: build and copy as in step 2, then
-  `mv saba-chan.new saba-chan && systemctl --user restart saba-chan`.
-- Restarting the bot does not interrupt a switch in progress, but if that switch then fails, the
-  failure is not announced.
-- Tests: `go test ./...`. Everything the bot says is in `lines.go`.
+| Command              | Effect                                                     |
+| -------------------- | ---------------------------------------------------------- |
+| `./nserv bot update` | Install the latest release, or go back if it doesn't start |
+| `./nserv bot status` | Show the state of the service                              |
+| `./nserv bot logs`   | Follow the logs                                            |
+
+Pull the repo before `./nserv bot update`, so that `nserv` and the bot stay in step.
+
+The output of the last switch, stop or update is in `bot/last-run.log`. Restarting the bot does not
+interrupt a switch in progress, but if that switch then fails, the failure is not announced.
+
+## Settings
+
+In `bot/.env`. Run `systemctl --user restart saba-chan` after a change.
+
+| Variable          | Role                                                       |
+| ----------------- | ---------------------------------------------------------- |
+| `DISCORD_TOKEN`   | Bot token. Leaked? Reset it in the developer portal        |
+| `CHANNEL_ID`      | Channel for the announcements                              |
+| `ALLOWED_ROLE_ID` | Role required to switch, stop and update. Empty: everyone  |
+| `BOT_LANG`        | Language of the messages: `fr` or `en`                     |
+| `TZ`              | Time zone, for the remarks about the time (`Europe/Paris`) |
+
+## Development
+
+Everything the bot says is in `locales/`, one file per language, read with
+[go-i18n](https://github.com/nicksnyder/go-i18n). Numbered keys (`event.ready.1`, `event.ready.2`)
+are variants, picked at random. `chatter.go` decides when the `chatter.*` remarks apply.
+
+To add a language, add `locales/active.<language>.toml` with the same keys as `active.en.toml`:
+there is nothing to change in the code, and the tests report anything missing.
+
+From `bot/`, with Go 1.26:
+
+```sh
+go test ./...
+../tests/bot_test.sh
+```
+
+To publish a release, create a tag such as `v0.1.0` and push it. GitHub Actions runs the tests, then
+builds and publishes the binaries.
