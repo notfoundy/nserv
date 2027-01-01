@@ -1,7 +1,7 @@
 services:
   windrose:
-    # Official image. It contains the game: see "Updating" in README.md.
-    image: docker.io/windroseserver/windroseserver:0.10.0.9.32-22d39a16@sha256:2ccfe3319d0b4f9637ba08dbefb44f8c64c97309ba1b5e4c152e418ef63755d7
+    # Official image. It contains the game, so following "latest" keeps it up to date.
+    image: docker.io/windroseserver/windroseserver:latest
     restart: unless-stopped
     stop_grace_period: 2m
     mem_limit: ${MEMORY_LIMIT:-12g}

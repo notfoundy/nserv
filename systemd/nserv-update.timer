@@ -1,0 +1,10 @@
+# systemd user unit, installed by ./install.sh.
+[Unit]
+Description=Update the active nserv game every night
+
+[Timer]
+# Time zone of the machine.
+OnCalendar=*-*-* 05:00:00
+
+[Install]
+WantedBy=timers.target

@@ -36,7 +36,8 @@ a change.
 2. In Steam: _View_ → _Game Servers_ → _Favorites_ → _+_ → `<VPS IP>:15637`.
 3. In-game: _Play_ → _Join_, pick the server and type the password of your role.
 
-After a game patch, run `./nserv update`.
+The game updates when the server starts, so the nightly update is enough. To get a game patch right
+away, run `./nserv update`.
 
 ## Image
 

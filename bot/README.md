@@ -29,10 +29,10 @@ run over SSH (checked every 30 s). Now and then, she adds a remark of her own.
 
 ## Install on the VPS
 
-You need systemd and `curl`. As the user who runs `nserv`:
+As the user who runs `nserv`, run this and answer `y` when it offers the bot:
 
 ```sh
-./nserv bot install
+./install.sh
 ```
 
 It downloads the latest release, asks for the token and the channel IDs (separated by commas), then

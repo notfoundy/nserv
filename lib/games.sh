@@ -52,6 +52,8 @@ game_state() {
     printf '"state":"%s","health":"%s","restarts":%d' "$game_status" "$game_health" "$total"
 }
 
+# Sets GAME, read by lib/commands.sh.
+# shellcheck disable=SC2034
 resolve_game() {
     if [[ -n "${1:-}" ]]; then
         require_game "$1"
@@ -69,9 +71,29 @@ prepare() {
         die "Missing config: cp games/$1/.env.example games/$1/.env, then fill it in."
     load_backup_paths "$1"
     compose "$1" config --quiet || die "Invalid config for $1."
+    OLD_IMAGES="$(image_ids "$1")"
     info "Pulling the image for $1"
     compose "$1" pull || die "Pull failed, nothing was stopped."
     ensure_helper
+}
+
+# IDs of the local images the game would start with.
+image_ids() {
+    local image
+    while read -r image; do
+        engine image inspect --format '{{.Id}}' "$image" 2>/dev/null || true
+    done < <(sed -n 's/^ *image: *//p' "$ROOT/games/$1/compose.yml")
+}
+
+# Removes the images replaced by the pull in "prepare": some contain the whole game.
+remove_old_images() {
+    local id current
+    current="$(image_ids "$1")"
+    for id in $OLD_IMAGES; do
+        if grep -qxF "$id" <<<"$current"; then continue; fi
+        info "Removing the previous image of $1"
+        engine image rm "$id" >/dev/null || err "The previous image of $1 could not be removed."
+    done
 }
 
 start_game() {

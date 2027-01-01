@@ -1,7 +1,7 @@
 services:
   palworld:
-    # Official image. It contains the game: see "Updating" in README.md.
-    image: ghcr.io/pocketpairjp/palserver:v1.1.1.106792@sha256:36807cea2b0e4a045b6ca2f98396e0af63aaf309f7eede325f078899bcda63ec
+    # Official image. It contains the game, so following "latest" keeps it up to date.
+    image: ghcr.io/pocketpairjp/palserver:latest
     restart: unless-stopped
     # start.sh saves the world, then waits for the game to exit.
     stop_grace_period: 2m

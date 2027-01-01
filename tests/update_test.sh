@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Tests "nserv update" and the nightly check with a fake container engine. Usage: tests/update_test.sh
+set -euo pipefail
+
+REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+
+APP="$TMP/app"
+mkdir -p "$APP/games/demo" "$TMP/bin" "$TMP/state"
+cp -R "$REPO/nserv" "$REPO/lib" "$REPO/systemd" "$APP/"
+printf 'services:\n  demo:\n    image: example/demo:latest\n' >"$APP/games/demo/compose.yml"
+echo saves >"$APP/games/demo/backup-paths"
+touch "$APP/games/demo/.env"
+
+export STATE="$TMP/state" PATH="$TMP/bin:$PATH" GAME_ENGINE=docker START_CHECK_SECONDS=1
+export CHECK_SECONDS=1
+
+# State: "local" and "remote" are image IDs, "running" exists while the game runs, "rate" is the
+# number of packets received between two checks and "packets" their total.
+cat >"$TMP/bin/docker" <<'SH'
+#!/bin/sh
+echo "$*" >>"$STATE/calls"
+case "$*" in
+    "compose version" | *" config --quiet") ;;
+    *" pull") [ ! -e "$STATE/offline" ] && cp "$STATE/remote" "$STATE/local" ;;
+    *" down") rm "$STATE/running" ;;
+    *" up --detach") touch "$STATE/running" ;;
+    *" ps --all --quiet") echo container ;;
+    "ps --format"*) [ ! -e "$STATE/running" ] || echo game-demo ;;
+    "ps --quiet --filter"*) echo container ;;
+    "exec container cat /proc/net/dev")
+        [ -e "$STATE/rate" ] || exit 1
+        echo $(($(cat "$STATE/packets") + $(cat "$STATE/rate"))) >"$STATE/packets"
+        printf 'Inter-| Receive\n face |bytes packets\n    lo: 9 %s000\n  eth0:9 %s 0\n' \
+            "$(cat "$STATE/packets")" "$(cat "$STATE/packets")"
+        ;;
+    "image inspect"*) cat "$STATE/local" ;;
+    "inspect"*) echo "running 0" ;;
+    "run "*) echo saves | gzip ;;
+    "image rm "*) ;;
+    *) echo "unexpected: $*" >&2; exit 1 ;;
+esac
+SH
+chmod +x "$TMP/bin/docker"
+
+update() {
+    : >"$STATE/calls"
+    "$APP/nserv" update >"$TMP/out" 2>&1
+}
+
+called() { grep -qE -- "$1" "$STATE/calls"; }
+
+fail() {
+    echo "FAIL: $*" >&2
+    cat "$TMP/out" "$STATE/calls" >&2
+    exit 1
+}
+
+echo sha256:v1 >"$STATE/local"
+echo sha256:v1 >"$STATE/remote"
+
+update || fail "no active game should not be an error"
+if called ' (pull|up --detach)$'; then fail "nothing should start without an active game"; fi
+
+touch "$STATE/running"
+update || fail "same version"
+called ' up --detach$' || fail "the game should restart"
+compgen -G "$APP/backups/demo/*.tar.gz" >/dev/null || fail "no backup"
+if called '^image rm'; then fail "the current image was removed"; fi
+
+echo sha256:v2 >"$STATE/remote"
+update || fail "new version"
+called '^image rm sha256:v1$' || fail "the old image was kept"
+
+touch "$STATE/offline"
+if update; then fail "a failed pull should fail"; fi
+if called ' down$'; then fail "the game was stopped despite the failed pull"; fi
+
+# nightly_check <expected exit code>
+nightly_check() {
+    local code=0
+    "$APP/systemd/nobody-playing.sh" >"$TMP/out" 2>&1 || code=$?
+    [[ $code -eq $1 ]] || fail "nightly check: exit code $code instead of $1"
+}
+
+echo 0 >"$STATE/packets"
+nightly_check 255
+echo 2 >"$STATE/rate"
+nightly_check 0
+echo 60 >"$STATE/rate"
+nightly_check 1
+rm "$STATE/running"
+nightly_check 0
+
+echo "nserv update: all tests passed"

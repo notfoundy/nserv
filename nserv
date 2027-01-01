@@ -14,6 +14,8 @@ source "$ROOT/lib/games.sh"
 source "$ROOT/lib/backup.sh"
 # shellcheck source=lib/commands.sh
 source "$ROOT/lib/commands.sh"
+# shellcheck source=lib/systemd.sh
+source "$ROOT/lib/systemd.sh"
 # shellcheck source=lib/bot.sh
 source "$ROOT/lib/bot.sh"
 
@@ -29,8 +31,7 @@ Usage: ./nserv <command>
   logs [game]                follow the logs (default: active game)
   backup [game]              back up (default: active game)
   restore <game> <archive>   restore an archive from backups/<game>/
-  bot install|update|status|logs
-                             manage the Discord bot
+  bot update|status|logs     manage the Discord bot
 USAGE
 }
 

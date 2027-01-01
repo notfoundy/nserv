@@ -38,10 +38,8 @@ stops, through the game's REST API, which is only reachable inside the container
 
 ## Updating
 
-The game is inside the image and its version must match the players'. After a game patch, set the new
-tag and digest from the
-[package page](https://github.com/pocketpairjp/palworld-dedicated-server-docker/pkgs/container/palserver)
-in `compose.yml`, then run `./nserv update`.
+The game is inside the image and its version must match the players'. We follow the `latest` tag, so
+the nightly update installs new versions. To get a game patch right away, run `./nserv update`.
 
 ## Image
 

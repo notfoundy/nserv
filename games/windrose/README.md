@@ -34,9 +34,8 @@ by hand while the server is stopped, except the IDs.
 
 ## Updating
 
-The game is inside the image and its version must match the players'. After a game patch, set the new
-tag and digest from [Docker Hub](https://hub.docker.com/r/windroseserver/windroseserver/tags) in
-`compose.yml`, then run `./nserv update`.
+The game is inside the image and its version must match the players'. We follow the `latest` tag, so
+the nightly update installs new versions. To get a game patch right away, run `./nserv update`.
 
 ## Image
 

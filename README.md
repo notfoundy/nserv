@@ -5,10 +5,12 @@ runs at a time, and `./nserv` switches between them.
 
 ## Quick start
 
-You need Linux and Docker or Podman with Compose.
+You need Linux with systemd, and Docker or Podman with Compose. `./install.sh` offers to install
+Docker and the other missing tools with `apt` or `dnf`.
 
 ```sh
 git clone <repo-url> nserv && cd nserv
+./install.sh
 ./nserv list
 cp games/<game>/.env.example games/<game>/.env
 chmod 600 games/<game>/.env
@@ -16,11 +18,9 @@ vim games/<game>/.env
 ./nserv switch <game>
 ```
 
-To run `nserv` from anywhere, link it into your `PATH`:
-
-```sh
-sudo ln -s "$PWD/nserv" /usr/local/bin/nserv
-```
+Run `./install.sh` as the user who will run `nserv`, without `sudo`: it asks for your password when
+needed. It adds `nserv` to your `PATH`, sets up the nightly update and, if you want it, the Discord
+bot. It can be run again safely: the configuration is kept.
 
 Each game has its own README in `games/<game>/`, with its settings and the ports to open.
 
@@ -37,11 +37,28 @@ Each game has its own README in `games/<game>/`, with its settings and the ports
 | `./nserv logs [game]`              | Follow the logs                             |
 | `./nserv backup [game]`            | Back up without stopping                    |
 | `./nserv restore <game> <archive>` | Restore an archive from `backups/<game>/`   |
-| `./nserv bot install`              | Install the Discord bot, see below          |
+| `./nserv bot update`               | Update the Discord bot, see below           |
 
 If a game crashes right after a `switch`, the previous one is restarted.
 
 The last 7 backups of each game are kept, on the VPS only: copy some elsewhere from time to time.
+
+## Nightly update
+
+Every night at 5:00, in the time zone of the VPS, a systemd timer runs `./nserv update`: the active
+game is backed up, updated and restarted, even without a new version. If the new version does not
+start, it is not rolled back.
+
+If someone is playing, nothing is restarted and the next try is the following night. This is guessed
+from the network traffic of the game, measured for 30 seconds. `./nserv update` does not check it.
+
+```sh
+systemctl --user list-timers nserv-update.timer    # next update
+journalctl --user --unit nserv-update              # past updates
+systemctl --user disable --now nserv-update.timer  # stop updating at night
+```
+
+`./install.sh` turns it back on.
 
 ## Discord bot
 
@@ -57,5 +74,6 @@ Create `games/<game>/` with:
 - `backup-paths`: what to back up in `data/<game>/`, one path per line
 - `README.md`: settings and ports to open
 
-Use the publisher's official image. If there is none, explain your choice in the game's README and
-pin the image by digest.
+Use the publisher's official image, with the `latest` tag if it contains the game. If there is none,
+explain your choice in the game's README and pin the image by digest: the game must then update
+itself on startup.

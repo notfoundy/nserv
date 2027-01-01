@@ -69,6 +69,7 @@ cmd_switch() {
         stop_game "$target" || true
         rollback "$previous"
     fi
+    remove_old_images "$target"
     info "$target is running. Follow the startup with: ./nserv logs"
 }
 
@@ -94,7 +95,10 @@ cmd_stop() {
 
 cmd_update() {
     lock
-    resolve_game ""
+    load_active
+    # Not an error: the nightly update also runs when no game is active.
+    [[ ${#ACTIVE[@]} -gt 0 ]] || { info "No active game."; return; }
+    GAME="${ACTIVE[0]}"
     prepare "$GAME"
     stop_game "$GAME" || die "Cannot stop $GAME."
     if ! backup_game "$GAME"; then
@@ -103,6 +107,7 @@ cmd_update() {
     fi
     prune_backups "$GAME"
     start_game "$GAME" || die "$GAME fails to restart. Its saves are in backups/$GAME/."
+    remove_old_images "$GAME"
     info "$GAME was restarted."
 }
 

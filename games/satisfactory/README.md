@@ -37,7 +37,8 @@ run `./nserv update` after a change.
 2. In-game: _Server Manager_ → _Add Server_ → VPS IP, port 7777.
 3. Save in-game before stopping or switching.
 
-After a game patch, run `./nserv update`.
+The game updates when the server starts, so the nightly update is enough. To get a game patch right
+away, run `./nserv update`.
 
 ## Image
 

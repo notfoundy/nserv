@@ -1,0 +1,10 @@
+# systemd user unit, installed by ./install.sh, which replaces @ROOT@.
+[Unit]
+Description=Update the active nserv game, unless someone is playing
+
+[Service]
+Type=oneshot
+ExecCondition="@ROOT@/systemd/nobody-playing.sh"
+ExecStart="@ROOT@/nserv" update
+# Podman may leave the processes of the new container in this unit: they must outlive it.
+KillMode=process
