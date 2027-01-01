@@ -4,6 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
+# shellcheck source=lib/paths.sh
+source "$ROOT/lib/paths.sh"
 # shellcheck source=lib/log.sh
 source "$ROOT/lib/log.sh"
 # shellcheck source=lib/engine.sh
@@ -27,7 +29,7 @@ source "$ROOT/lib/web.sh"
 
 usage() {
     cat <<'USAGE'
-Usage: ./nserv <command>
+Usage: nserv <command>
 
   list                       available games (* = active)
   status [--json]            state of the active game (--json: all games, for scripts)
@@ -37,10 +39,14 @@ Usage: ./nserv <command>
   logs [game] [--no-follow]  show the logs (default: active game)
   backup [game]              back up (default: active game)
   restore <game> <archive>   go back to a backup of the active save
-  save <command>             manage the saves of a game, see ./nserv save
+  save <command>             manage the saves of a game, see nserv save
   bot update|status|logs     manage the Discord bot
   web update|status|logs     manage the web interface
 USAGE
+}
+
+require_install() {
+    [[ -d "$INSTALL_DIR/games" && -d "$STATE_DIR" ]] || die "nserv is not installed: run ./install.sh in its repo."
 }
 
 main() {
@@ -48,6 +54,7 @@ main() {
     [[ $# -eq 0 ]] || shift
     case "$command" in
         list | status | switch | stop | update | logs | backup | restore | save)
+            require_install
             detect_engine
             "cmd_$command" "$@"
             ;;

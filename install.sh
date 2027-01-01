@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Installs what nserv needs: tools, nserv command, nightly update, Discord bot and web interface.
-# Can be run again safely. See README.md.
+# Installs or updates nserv from this repo, with the tools it needs, the nightly update, the Discord bot
+# and the web interface. Can be run again safely. See README.md.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 NSERV_LINK="${NSERV_LINK:-/usr/local/bin/nserv}"
 
+# shellcheck source=lib/paths.sh
+source "$ROOT/lib/paths.sh"
 # shellcheck source=lib/log.sh
 source "$ROOT/lib/log.sh"
 # shellcheck source=lib/engine.sh
@@ -73,17 +75,59 @@ install_tools() {
         die "$ENGINE does not respond. Is it running, and is $(id -un) allowed to use it?"
 }
 
+# create_dir <path> <mode>: everything belongs to the user who runs nserv, so that only ./install.sh
+# needs sudo.
+create_dir() {
+    if [[ ! -d "$1" ]]; then
+        mkdir -p "$1" 2>/dev/null ||
+            as_root install -d -o "$(id -u)" -g "$(id -g)" "$1" || die "Cannot create $1."
+    fi
+    [[ -O "$1" ]] || die "$1 belongs to another user. Run ./install.sh as that user, or change its owner."
+    chmod "$2" "$1"
+}
+
+create_dirs() {
+    create_dir "$INSTALL_DIR" 755
+    create_dir "$BIN_DIR" 755
+    create_dir "$CONFIG_DIR" 700
+    create_dir "$CONFIG_DIR/games" 700
+    create_dir "$DATA_DIR" 700
+    create_dir "$BACKUP_DIR" 700
+    create_dir "$STATE_DIR" 700
+}
+
+# Each item is replaced as a whole, never written in place: a container may be running its start.sh.
+deploy() {
+    local item new="$INSTALL_DIR/.new" old="$INSTALL_DIR/.old"
+    info "Installing nserv in $INSTALL_DIR"
+    rm -rf "$new" "$old"
+    mkdir "$new" "$old"
+    for item in nserv lib games proxy systemd; do
+        cp -R "$ROOT/$item" "$new/"
+    done
+    # Passwords only belong in $CONFIG_DIR.
+    find "$new" -name .env -delete
+    for item in nserv lib games proxy systemd; do
+        [[ ! -e "$INSTALL_DIR/$item" ]] || mv "$INSTALL_DIR/$item" "$old/"
+        mv "$new/$item" "$INSTALL_DIR/$item"
+    done
+    rm -rf "$new" "$old"
+}
+
 install_command() {
-    [[ "$(readlink -f "$NSERV_LINK")" != "$ROOT/nserv" ]] || return 0
+    local target current
+    target="$(readlink -f "$INSTALL_DIR/nserv")"
+    current="$(readlink -f "$NSERV_LINK" || true)"
+    [[ "$current" != "$target" ]] || return 0
     if [[ -e "$NSERV_LINK" || -L "$NSERV_LINK" ]]; then
         err "$NSERV_LINK already exists and was left as is."
         return
     fi
     info "Creating $NSERV_LINK"
     if [[ -w "$(dirname "$NSERV_LINK")" ]]; then
-        ln -s "$ROOT/nserv" "$NSERV_LINK"
+        ln -s "$INSTALL_DIR/nserv" "$NSERV_LINK"
     else
-        as_root ln -s "$ROOT/nserv" "$NSERV_LINK"
+        as_root ln -s "$INSTALL_DIR/nserv" "$NSERV_LINK"
     fi
 }
 
@@ -99,14 +143,14 @@ install_updates() {
 # install_service <dir> <name> <question>: fails if the user does not want it. The function
 # configure_<dir> asks for the settings.
 install_service() {
-    local binary="$ROOT/$1/$2"
+    local binary="$BIN_DIR/$2"
     [[ -f "$UNIT_DIR/$2.service" ]] || confirm "$3" || return 1
     service_download "$1" "$2"
     "configure_$1"
     write_unit "$2.service"
     mv "$binary.new" "$binary"
     systemctl --user --quiet enable "$2.service"
-    service_restart "$2" || die "$2 does not start. Fix $1/.env if needed, then run ./install.sh again."
+    service_restart "$2" || die "$2 does not start. Fix $CONFIG_DIR/$1.env if needed, then run ./install.sh again."
 }
 
 install_bot() {
@@ -116,23 +160,23 @@ install_bot() {
 
 # Only asks for what is missing, so the configuration survives a new install.
 configure_bot() {
-    [[ -f "$ROOT/bot/.env" ]] || install -m 600 "$ROOT/bot/.env.example" "$ROOT/bot/.env"
+    [[ -f "$CONFIG_DIR/bot.env" ]] || install -m 600 "$ROOT/bot/.env.example" "$CONFIG_DIR/bot.env"
     ask_setting bot DISCORD_TOKEN "Bot token (hidden)" '^[A-Za-z0-9._-]+$' --silent
     ask_setting bot CHANNEL_ID "Channel ID (one per Discord server, separated by commas)" '^[0-9]+(,[0-9]+)*$'
 }
 
 install_web() {
     install_service web nserv-web "Install the web interface (see web/README.md)?" || return 0
-    if [[ -f "$ROOT/proxy/.env" ]] || configure_proxy; then
+    if [[ -f "$CONFIG_DIR/proxy.env" ]] || configure_proxy; then
         ask_setting proxy ACME_EMAIL "E-mail for Let's Encrypt, in case of a problem with the certificate" \
             '^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$'
         open_firewall
         start_proxy
-        info "Web interface: https://$(sed -n 's/^DOMAIN=//p' "$ROOT/proxy/.env")"
+        info "Web interface: https://$(sed -n 's/^DOMAIN=//p' "$CONFIG_DIR/proxy.env")"
     else
         info "Web interface: run \"ssh -L 8090:localhost:8090 $(id -un)@<VPS IP>\" on your computer, then open http://localhost:8090"
     fi
-    info "The password is in web/.env."
+    info "The password is in $CONFIG_DIR/web.env."
 }
 
 # Traefik uses the host network, so unlike the ports of the games, which Docker publishes itself,
@@ -148,10 +192,10 @@ open_firewall() {
 }
 
 configure_web() {
-    [[ ! -f "$ROOT/web/.env" ]] || return 0
+    [[ ! -f "$CONFIG_DIR/web.env" ]] || return 0
     local password
     password="$(head -c 18 /dev/urandom | base64 | tr '+/' '-_')"
-    (umask 077 && echo "WEB_PASSWORD=$password" >"$ROOT/web/.env")
+    (umask 077 && echo "WEB_PASSWORD=$password" >"$CONFIG_DIR/web.env")
 }
 
 # Fails if there is no domain name.
@@ -167,13 +211,13 @@ configure_proxy() {
         ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null ||
             die "The port $port is already used, probably by another web server. Stop it, then run ./install.sh again."
     done
-    (umask 077 && echo "DOMAIN=$domain" >"$ROOT/proxy/.env.new")
-    mv "$ROOT/proxy/.env.new" "$ROOT/proxy/.env"
+    (umask 077 && echo "DOMAIN=$domain" >"$CONFIG_DIR/proxy.env.new")
+    mv "$CONFIG_DIR/proxy.env.new" "$CONFIG_DIR/proxy.env"
 }
 
-# ask_setting <dir> <name> <label> <pattern> [--silent]
+# ask_setting <bot|web|proxy> <name> <label> <pattern> [--silent]
 ask_setting() {
-    local file="$ROOT/$1/.env" name="$2" label="$3" pattern="$4" silent="${5:-}" value=""
+    local file="$CONFIG_DIR/$1.env" name="$2" label="$3" pattern="$4" silent="${5:-}" value=""
     ! grep -qE "^$name=.+" "$file" || return 0
     while true; do
         if [[ -n "$silent" ]]; then
@@ -205,7 +249,11 @@ enable_linger() {
 [[ $# -eq 0 ]] || die "Usage: ./install.sh"
 require_systemd
 install_tools
+create_dirs
+lock
+deploy
 install_command
+exec 9>&-
 enable_linger
 install_updates
 install_bot

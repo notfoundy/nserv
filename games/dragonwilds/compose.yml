@@ -8,18 +8,18 @@ services:
     mem_limit: ${MEMORY_LIMIT:-8g}
     security_opt:
       - no-new-privileges:true
-    env_file: .env
+    env_file: ${GAME_ENV_FILE:?run through nserv}
     environment:
-      OWNER_ID: ${OWNER_ID:?must be set in games/dragonwilds/.env}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?must be set in games/dragonwilds/.env}
-      WORLD_PASSWORD: ${WORLD_PASSWORD:?must be set in games/dragonwilds/.env}
+      OWNER_ID: ${OWNER_ID:?must be set in /etc/nserv/games/dragonwilds.env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?must be set in /etc/nserv/games/dragonwilds.env}
+      WORLD_PASSWORD: ${WORLD_PASSWORD:?must be set in /etc/nserv/games/dragonwilds.env}
       DEFAULT_PORT: 7777
       BEACON_PORT: 8888
     ports:
       - "7777:7777/udp"
       - "8888:8888/udp"
     volumes:
-      - ${GAME_DATA_DIR:?run through ./nserv}:/home/steam/server-files:z
+      - ${GAME_DATA_DIR:?run through nserv}:/home/steam/server-files:z
     healthcheck:
       # The pattern is anchored so that pgrep does not match this very command.
       test: ["CMD-SHELL", "pgrep -f '^[^ ]*RSDragonwildsServer-Linux-Shipping' >/dev/null"]

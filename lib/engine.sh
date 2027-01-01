@@ -18,22 +18,23 @@ engine() { "$ENGINE" "$@" 9>&-; }
 compose() {
     local game="$1"
     shift
-    GAME_DATA_DIR="$ROOT/data/$game" engine compose \
-        --project-name "game-$game" --file "$ROOT/games/$game/compose.yml" "$@"
+    GAME_DATA_DIR="$DATA_DIR/$game" GAME_ENV_FILE="$(game_env_file "$game")" engine compose \
+        --project-name "game-$game" --env-file "$(game_env_file "$game")" \
+        --file "$INSTALL_DIR/games/$game/compose.yml" "$@"
 }
 
 lock() {
-    exec 9>"$ROOT/.lock"
+    exec 9>"$STATE_DIR/lock"
     # Retry for a moment: is_locked holds the lock for an instant. BusyBox flock has no -w.
     local _
     for _ in 1 2 3 4; do
         if flock -n 9; then return; fi
         sleep 0.5
     done
-    die "Another ./nserv command is already running."
+    die "Another nserv command is already running."
 }
 
 is_locked() {
-    [[ -f "$ROOT/.lock" ]] || return 1
-    ! flock -s -n "$ROOT/.lock" true
+    [[ -f "$STATE_DIR/lock" ]] || return 1
+    ! flock -s -n "$STATE_DIR/lock" true
 }

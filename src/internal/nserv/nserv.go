@@ -2,6 +2,7 @@
 package nserv
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -62,6 +64,19 @@ type Client struct {
 	Path    string
 	LogPath string
 	running sync.Mutex
+}
+
+// NewClient uses the paths given by the systemd unit, or the ones of ./install.sh. It returns the folder where
+// the program can write.
+func NewClient(program string) (client *Client, stateDir string, err error) {
+	path := cmp.Or(os.Getenv("NSERV_COMMAND"), "/usr/local/lib/nserv/nserv")
+	stateDir = cmp.Or(os.Getenv("NSERV_STATE_DIR"), "/var/lib/nserv")
+	for _, required := range []string{path, stateDir} {
+		if _, err := os.Stat(required); err != nil {
+			return nil, "", fmt.Errorf("nserv is not installed, run ./install.sh: %w", err)
+		}
+	}
+	return &Client{Path: path, LogPath: filepath.Join(stateDir, program+".log")}, stateDir, nil
 }
 
 func (n *Client) Status(ctx context.Context) (Snapshot, error) {

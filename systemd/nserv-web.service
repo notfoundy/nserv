@@ -1,12 +1,13 @@
-# systemd user unit, installed by ./install.sh, which replaces @ROOT@.
+# systemd user unit, installed by ./install.sh, which fills in the paths.
 [Unit]
 Description=Web interface for nserv
 
 [Service]
 Type=notify
-WorkingDirectory=@ROOT@/web
-EnvironmentFile=@ROOT@/web/.env
-ExecStart="@ROOT@/web/nserv-web"
+WorkingDirectory=@STATE@
+EnvironmentFile=@CONFIG@/web.env
+Environment="NSERV_COMMAND=@INSTALL@/nserv" "NSERV_STATE_DIR=@STATE@"
+ExecStart="@INSTALL@/bin/nserv-web"
 Restart=always
 RestartSec=10
 # Restarting the interface must not kill a switch in progress.

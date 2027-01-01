@@ -13,23 +13,23 @@ Open this in the hosting provider's firewall:
 
 ## Settings
 
-In `.env`:
+In `/etc/nserv/games/windrose.env`:
 
-| Variable          | Role                       |
-| ----------------- | -------------------------- |
-| `SERVER_NAME`     | Server name (required)     |
+| Variable          | Role                        |
+| ----------------- | --------------------------- |
+| `SERVER_NAME`     | Server name (required)      |
 | `SERVER_PASSWORD` | Password to join (required) |
-| `MAX_PLAYERS`     | Maximum number of players  |
-| `MEMORY_LIMIT`    | Maximum RAM                |
+| `MAX_PLAYERS`     | Maximum number of players   |
+| `MEMORY_LIMIT`    | Maximum RAM                 |
 
-Run `./nserv update` after a change. `start.sh` copies these settings into
-`data/windrose/ServerDescription.json` on every start. The other fields of that file can be edited
+Run `nserv update` after a change. `start.sh` copies these settings into
+`/srv/nserv/data/windrose/ServerDescription.json` on every start. The other fields of that file can be edited
 by hand while the server is stopped, except the IDs.
 
 ## Playing
 
 1. The first start runs the server twice, to generate its files and then apply the settings: follow
-   it with `./nserv logs`.
+   it with `nserv logs`.
 2. In-game, join with _Direct IP_: VPS IP, port 7777. Invite codes are disabled.
 
 ## Saves
@@ -46,7 +46,7 @@ game.
 ## Updating
 
 The game is inside the image and its version must match the players'. We follow the `latest` tag, so
-the nightly update installs new versions. To get a game patch right away, run `./nserv update`.
+the nightly update installs new versions. To get a game patch right away, run `nserv update`.
 
 ## Image
 

@@ -1,7 +1,7 @@
+# Written here by older versions, until they are deleted.
 /data/
 /backups/
 /.lock
-/.worktrees/
 .env
 /bot/saba-chan
 /bot/saba-chan.new
@@ -12,4 +12,6 @@
 /web/nserv-web.old
 /web/last-run.log
 /web/.upload-*
+
+/.worktrees/
 /src/dist/

@@ -8,7 +8,8 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      DOMAIN: ${DOMAIN:?must be set in proxy/.env}
+      DOMAIN: ${DOMAIN:?must be set in /etc/nserv/proxy.env}
+      WEB_ADDR: ${WEB_ADDR:-127.0.0.1:8090}
     command:
       - --providers.file.filename=/etc/traefik/nserv.yml
       - --entrypoints.web.address=:80
@@ -18,7 +19,7 @@ services:
       # Uploads of saves and mods can take longer than the default of 60 s.
       - --entrypoints.websecure.transport.respondingtimeouts.readtimeout=30m
       - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
-      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?must be set in proxy/.env}
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?must be set in /etc/nserv/proxy.env}
       - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
     volumes:
       - ./nserv.yml:/etc/traefik/nserv.yml:ro,z

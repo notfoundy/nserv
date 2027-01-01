@@ -16,7 +16,7 @@ Players join through 9876. 9877 answers Steam queries.
 
 ## Settings
 
-In `.env`:
+In `/etc/nserv/games/vrising.env`:
 
 | Variable               | Role                                                          |
 | ---------------------- | ------------------------------------------------------------- |
@@ -27,23 +27,23 @@ In `.env`:
 | `VR_PRESET`            | Rules of the game, such as `StandardPvE` or `StandardPvP`     |
 | `VR_DIFFICULTY_PRESET` | `Difficulty_Easy`, `Difficulty_Normal` or `Difficulty_Brutal` |
 | `MEMORY_LIMIT`         | Maximum RAM                                                   |
-| `PUID` / `PGID`        | Owner of the files in `data/`                                 |
+| `PUID` / `PGID`        | Owner of the files in `/srv/nserv/data/`                      |
 
-Run `./nserv update` after a change. If a preset does not exist, the server does not start and
-`./nserv logs` lists the available ones.
+Run `nserv update` after a change. If a preset does not exist, the server does not start and
+`nserv logs` lists the available ones.
 
 The server also reads the other `VR_*` variables of the [developer's guide][guide], except the ones set
 in `compose.yml`. For custom rules, leave `VR_PRESET` empty and create
-`data/vrising/persistentdata/Settings/ServerGameSettings.json`, with only the values to change.
+`/srv/nserv/data/vrising/persistentdata/Settings/ServerGameSettings.json`, with only the values to change.
 
 ### Admins
 
-Write the SteamID64 of each admin in `data/vrising/persistentdata/Settings/adminlist.txt`, one per line.
+Write the SteamID64 of each admin in `/srv/nserv/data/vrising/persistentdata/Settings/adminlist.txt`, one per line.
 In-game, enable the console in the options, open it and type `adminauth`.
 
 ## Playing
 
-1. The first start downloads the game: follow it with `./nserv logs`.
+1. The first start downloads the game: follow it with `nserv logs`.
 2. In-game, choose the direct connection to a server, then type `<VPS IP>:9876` and the password.
 
 The server is not listed publicly: join it by its address.
@@ -64,7 +64,7 @@ belongs to the other server. To keep the rules of that world, leave `VR_PRESET` 
 ## Updating
 
 The server's version must match the players'. The game updates when the server starts, so the nightly
-update is enough. To get a game patch right away, run `./nserv update`.
+update is enough. To get a game patch right away, run `nserv update`.
 
 ## Image
 

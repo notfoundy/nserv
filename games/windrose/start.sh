@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the container. The image takes no environment variables: this copies the settings from
-# .env into ServerDescription.json, then starts the game.
+# the .env file into ServerDescription.json, then starts the game.
 set -euo pipefail
 
 APP="${APP:-/home/ue_user/app}"

@@ -12,9 +12,9 @@ services:
     user: "0:0"
     entrypoint: ["bash", "/start.sh"]
     # The server reads the VR_* variables itself: they replace the values of ServerHostSettings.json.
-    env_file: .env
+    env_file: ${GAME_ENV_FILE:?run through nserv}
     environment:
-      VR_PASSWORD: ${VR_PASSWORD:?must be set in games/vrising/.env}
+      VR_PASSWORD: ${VR_PASSWORD:?must be set in /etc/nserv/games/vrising.env}
       # Always the same, so that the server loads the world of the active save.
       VR_SAVE_NAME: world
       VR_SAVE_INTERVAL: 120
@@ -29,8 +29,8 @@ services:
     # The image declares these two folders as volumes: mounting their parent would not be enough.
     volumes:
       - ./start.sh:/start.sh:ro,z
-      - ${GAME_DATA_DIR:?run through ./nserv}/server:/mnt/vrising/server:z
-      - ${GAME_DATA_DIR:?run through ./nserv}/persistentdata:/mnt/vrising/persistentdata:z
+      - ${GAME_DATA_DIR:?run through nserv}/server:/mnt/vrising/server:z
+      - ${GAME_DATA_DIR:?run through nserv}/persistentdata:/mnt/vrising/persistentdata:z
     healthcheck:
       # 2694 is port 9876 in hexadecimal: this needs no network tool in the image.
       test: ["CMD-SHELL", "cat /proc/net/udp* | grep -q ':2694 '"]

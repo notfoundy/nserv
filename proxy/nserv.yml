@@ -1,4 +1,4 @@
-# Route of the web interface. Traefik fills in the domain from proxy/.env.
+# Route of the web interface. Traefik fills in the domain from proxy.env and the address from web.env.
 http:
   routers:
     nserv:
@@ -11,4 +11,4 @@ http:
     nserv:
       loadBalancer:
         servers:
-          - url: http://127.0.0.1:8090
+          - url: http://{{ env "WEB_ADDR" }}

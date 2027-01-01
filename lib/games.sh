@@ -5,15 +5,15 @@ START_CHECK_SECONDS="${START_CHECK_SECONDS:-15}"
 
 games() {
     local file
-    for file in "$ROOT"/games/*/compose.yml; do
+    for file in "$INSTALL_DIR"/games/*/compose.yml; do
         [[ -f "$file" ]] && basename "$(dirname "$file")"
     done
     return 0
 }
 
 require_game() {
-    [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$ROOT/games/$1/compose.yml" ]] ||
-        die "Unknown game: '$1'. See ./nserv list."
+    [[ "$1" =~ ^[a-z0-9][a-z0-9_-]*$ && -f "$INSTALL_DIR/games/$1/compose.yml" ]] ||
+        die "Unknown game: '$1'. See nserv list."
 }
 
 active_games() {
@@ -67,8 +67,8 @@ resolve_game() {
 
 # Everything that can fail before the running game has to be stopped.
 prepare() {
-    [[ -f "$ROOT/games/$1/.env" ]] ||
-        die "Missing config: cp games/$1/.env.example games/$1/.env, then fill it in."
+    [[ -f "$(game_env_file "$1")" ]] ||
+        die "Missing config: install -m 600 $INSTALL_DIR/games/$1/.env.example $(game_env_file "$1"), then fill it in."
     load_backup_paths "$1"
     compose "$1" config --quiet || die "Invalid config for $1."
     OLD_IMAGES="$(image_ids "$1")"
@@ -82,7 +82,7 @@ image_ids() {
     local image
     while read -r image; do
         engine image inspect --format '{{.Id}}' "$image" 2>/dev/null || true
-    done < <(sed -n 's/^ *image: *//p' "$ROOT/games/$1/compose.yml")
+    done < <(sed -n 's/^ *image: *//p' "$INSTALL_DIR/games/$1/compose.yml")
 }
 
 # Removes the images replaced by the pull in "prepare": some contain the whole game.
@@ -99,7 +99,7 @@ remove_old_images() {
 start_game() {
     local game="$1" ids id state second
     info "Starting $game"
-    mkdir -p "$ROOT/data/$game"
+    mkdir -p "$DATA_DIR/$game"
     compose "$game" up --detach || return 1
 
     # A container that crashes on startup is restarted in a loop, which "up" alone does not detect.

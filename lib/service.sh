@@ -1,6 +1,7 @@
 # shellcheck shell=bash
 # Programs published with each release, installed by ./install.sh as systemd user services.
-# <dir> is the folder of the program in the repo and <name> its binary, which is also its unit.
+# <dir> is its nserv command, "bot" or "web", also used for its settings in $CONFIG_DIR/<dir>.env.
+# <name> is its binary in $BIN_DIR, which is also its unit.
 
 RELEASE_URL="${RELEASE_URL:-https://github.com/notfoundy/nserv/releases/latest/download}"
 
@@ -11,14 +12,14 @@ service_command() {
         update) service_update "$dir" "$name" ;;
         status) systemctl --user --no-pager status "$name.service" ;;
         logs) journalctl --user --unit "$name.service" --lines 100 --follow ;;
-        *) die "Usage: ./nserv $dir update|status|logs" ;;
+        *) die "Usage: nserv $dir update|status|logs" ;;
     esac
 }
 
-service_installed() { [[ -f "$ROOT/$1/$2" && -f "$UNIT_DIR/$2.service" ]]; }
+service_installed() { [[ -f "$BIN_DIR/$2" && -f "$UNIT_DIR/$2.service" ]]; }
 
 service_update() {
-    local binary="$ROOT/$1/$2" name="$2"
+    local binary="$BIN_DIR/$2" name="$2"
     require_systemd
     service_installed "$1" "$name" || die "$name is not installed: run ./install.sh."
     service_download "$1" "$name"
@@ -42,7 +43,7 @@ service_update() {
 
 # Leaves the verified binary next to the current one, as <name>.new.
 service_download() {
-    local new="$ROOT/$1/$2.new" arch file expected
+    local new="$BIN_DIR/$2.new" arch file expected
     case "$(uname -m)" in
         x86_64) arch=amd64 ;;
         aarch64 | arm64) arch=arm64 ;;

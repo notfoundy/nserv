@@ -1,12 +1,12 @@
 # shellcheck shell=bash
-# Named saves. The active one is in data/<game>/, the others only exist as their latest backup in
-# backups/<game>/<save>/.
+# Named saves. The active one is in $DATA_DIR/<game>/, the others only exist as their latest backup in
+# $BACKUP_DIR/<game>/<save>/.
 
 DEFAULT_SAVE=main
 
 save_usage() {
     cat <<'USAGE'
-Usage: ./nserv save <command>
+Usage: nserv save <command>
 
   list [game] [--json]           saves and their backups (* = active)
   use <game> <save>              back up the active save, load another one
@@ -33,11 +33,11 @@ require_save_name() {
     valid_save "$1" || die "Invalid save name: '$1'. Use letters, digits, - and _."
 }
 
-save_exists() { [[ "$2" == "$SAVE" || -d "$ROOT/backups/$1/$2" ]]; }
+save_exists() { [[ "$2" == "$SAVE" || -d "$BACKUP_DIR/$1/$2" ]]; }
 
 require_save() {
     require_save_name "$2"
-    save_exists "$1" "$2" || die "Unknown save: '$2'. See ./nserv save list $1."
+    save_exists "$1" "$2" || die "Unknown save: '$2'. See nserv save list $1."
 }
 
 require_new_save() {
@@ -48,7 +48,7 @@ require_new_save() {
 # Sets SAVE, the active save of a game. Returns an error instead of exiting: the game may be stopped
 # and waiting for a rollback.
 load_save() {
-    local data="$ROOT/data/$1"
+    local data="$DATA_DIR/$1"
     migrate_backups "$1" || return 1
     SAVE=""
     if [[ -r "$data" && -x "$data" ]]; then
@@ -58,12 +58,12 @@ load_save() {
         SAVE="$(helper "$1" ro '[ ! -e .nserv-save ] || cat .nserv-save' </dev/null)" || return 1
     fi
     SAVE="${SAVE:-$DEFAULT_SAVE}"
-    valid_save "$SAVE" || { err "Invalid save name in data/$1/.nserv-save"; return 1; }
+    valid_save "$SAVE" || { err "Invalid save name in $DATA_DIR/$1/.nserv-save"; return 1; }
 }
 
-# Before named saves, the backups were directly in backups/<game>/.
+# Before named saves, the backups were directly in $BACKUP_DIR/<game>/.
 migrate_backups() {
-    local dir="$ROOT/backups/$1" archive
+    local dir="$BACKUP_DIR/$1" archive
     for archive in "$dir"/*.tar.gz; do
         [[ -f "$archive" ]] || continue
         mkdir -p "$dir/$DEFAULT_SAVE"
@@ -74,7 +74,7 @@ migrate_backups() {
 # Prints nothing if the save has no backup. pre-restore-* archives do not count.
 latest_backup() {
     local archive latest=""
-    for archive in "$ROOT/backups/$1/$2"/[0-9]*.tar.gz; do
+    for archive in "$BACKUP_DIR/$1/$2"/[0-9]*.tar.gz; do
         [[ ! -f "$archive" ]] || latest="$archive"
     done
     echo "$latest"
@@ -85,7 +85,7 @@ list_saves() {
     local dir
     {
         echo "$SAVE"
-        for dir in "$ROOT/backups/$1"/*/; do
+        for dir in "$BACKUP_DIR/$1"/*/; do
             [[ ! -d "$dir" ]] || basename "$dir"
         done
     } | sort -u
@@ -100,7 +100,7 @@ save_list() {
             require_game "$arg"
             only="$arg"
         else
-            die "Usage: ./nserv save list [game] [--json]"
+            die "Usage: nserv save list [game] [--json]"
         fi
     done
     list="${only:-$(games)}"
@@ -111,7 +111,7 @@ save_list() {
         echo "$game"
         while read -r save; do
             if [[ "$save" == "$SAVE" ]]; then echo "* $save"; else echo "  $save"; fi
-            for archive in "$ROOT/backups/$game/$save"/*.tar.gz; do
+            for archive in "$BACKUP_DIR/$game/$save"/*.tar.gz; do
                 [[ ! -f "$archive" ]] ||
                     printf '      %-40s %s\n' "$(basename "$archive")" "$(du -h "$archive" | cut -f1)"
             done
@@ -133,7 +133,7 @@ saves_json() {
             [[ "$save" != "$SAVE" ]] || active=true
             printf '%s{"name":"%s","active":%s,"backups":[' "$save_sep" "$save" "$active"
             save_sep="," backup_sep=""
-            for archive in "$ROOT/backups/$game/$save"/*.tar.gz; do
+            for archive in "$BACKUP_DIR/$game/$save"/*.tar.gz; do
                 name="$(basename "$archive")"
                 [[ -f "$archive" && "$name" =~ ^[A-Za-z0-9._-]+$ ]] || continue
                 printf '%s{"file":"%s","bytes":%s,"time":%s}' "$backup_sep" "$name" \
@@ -148,7 +148,7 @@ saves_json() {
 }
 
 save_use() {
-    [[ $# -eq 2 ]] || die "Usage: ./nserv save use <game> <save>"
+    [[ $# -eq 2 ]] || die "Usage: nserv save use <game> <save>"
     local archive
     require_game "$1"
     lock
@@ -158,14 +158,14 @@ save_use() {
     archive="$(latest_backup "$1" "$2")"
     if [[ -n "$archive" ]]; then
         gzip -t "$archive" || die "Corrupt archive: $archive"
-    elif compgen -G "$ROOT/backups/$1/$2/*.tar.gz" >/dev/null; then
+    elif compgen -G "$BACKUP_DIR/$1/$2/*.tar.gz" >/dev/null; then
         die "The save $2 has no regular backup to load."
     fi
     replace_save "$1" "$2" "$archive"
 }
 
 save_new() {
-    [[ $# -eq 2 ]] || die "Usage: ./nserv save new <game> <save>"
+    [[ $# -eq 2 ]] || die "Usage: nserv save new <game> <save>"
     require_game "$1"
     lock
     load_save "$1" || exit 1
@@ -200,7 +200,7 @@ replace_save() {
         restore_previous
     fi
     # An empty save has no backup yet: its folder makes it appear in the list once inactive.
-    mkdir -p "$ROOT/backups/$game/$target"
+    mkdir -p "$BACKUP_DIR/$game/$target"
     info "$target is now the active save of $game."
 }
 
@@ -208,16 +208,16 @@ replace_save() {
 restore_previous() {
     err "$target could not be loaded, going back to $previous"
     put_save "$game" "$previous" "$previous_archive" ||
-        die "$previous could not be put back either. Its backups are in backups/$game/$previous/."
+        die "$previous could not be put back either. Its backups are in $BACKUP_DIR/$game/$previous/."
     if $was_active; then start_game "$game" || die "$previous is back, but $game fails to restart."; fi
     die "$previous is still the active save of $game."
 }
 
 save_export() {
-    [[ $# -ge 1 && $# -le 3 ]] || die "Usage: ./nserv save export <game> [save] [backup]"
+    [[ $# -ge 1 && $# -le 3 ]] || die "Usage: nserv save export <game> [save] [backup]"
     local game="$1" save archive code=0
     require_game "$game"
-    [[ ! -t 1 ]] || die "Redirect the output to a file: ./nserv save export $* > $game.tar.gz"
+    [[ ! -t 1 ]] || die "Redirect the output to a file: nserv save export $* > $game.tar.gz"
     lock
     load_save "$game" || exit 1
     save="${2:-$SAVE}"
@@ -227,13 +227,14 @@ save_export() {
 
     if [[ $# -eq 3 ]]; then
         [[ "$3" != */* ]] || die "Invalid backup name: $3"
-        archive="$ROOT/backups/$game/$save/$3"
+        archive="$BACKUP_DIR/$game/$save/$3"
     elif [[ "$save" == "$SAVE" ]]; then
         # Not a backup, which could push another one out of the rotation.
-        mkdir -p "$ROOT/backups/$game" "$ROOT/data/$game"
-        chmod 700 "$ROOT/backups/$game"
-        archive="$(mktemp "$ROOT/backups/$game/.export.XXXXXX")"
+        mkdir -p "$BACKUP_DIR/$game" "$DATA_DIR/$game"
+        chmod 700 "$BACKUP_DIR/$game"
+        archive="$(mktemp "$BACKUP_DIR/$game/.export.XXXXXX")"
         # Deleted while open: nothing is left behind, even if the export is killed.
+        # shellcheck disable=SC2094
         exec 7>"$archive" 8<"$archive"
         rm "$archive"
         archive_save "$game" >&7 || code=$?
@@ -254,8 +255,8 @@ save_export() {
 }
 
 save_import() {
-    [[ $# -eq 2 || $# -eq 3 ]] || die "Usage: ./nserv save import <game> <save> [file]"
-    local game="$1" save="$2" file="${3:-}" dir="$ROOT/backups/$1" archive
+    [[ $# -eq 2 || $# -eq 3 ]] || die "Usage: nserv save import <game> <save> [file]"
+    local game="$1" save="$2" file="${3:-}" dir="$BACKUP_DIR/$1" archive
     require_game "$game"
     load_save "$game" || exit 1
     require_new_save "$game" "$save"
@@ -263,7 +264,7 @@ save_import() {
     if [[ -n "$file" ]]; then
         [[ -f "$file" ]] || die "File not found: $file"
     else
-        [[ ! -t 0 ]] || die "Give a file, or redirect one: ./nserv save import $game $save < save.tar.gz"
+        [[ ! -t 0 ]] || die "Give a file, or redirect one: nserv save import $game $save < save.tar.gz"
         file=/dev/stdin
     fi
     ensure_helper
@@ -285,12 +286,12 @@ save_import() {
     load_save "$game" || exit 1
     require_new_save "$game" "$save"
     mv "$IMPORT_DIR/save" "$dir/$save"
-    info "$save was added. Load it with: ./nserv save use $game $save"
+    info "$save was added. Load it with: nserv save use $game $save"
 }
 
 save_delete() {
     parse_yes "$@"
-    [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: ./nserv save delete <game> <save> [--yes]"
+    [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: nserv save delete <game> <save> [--yes]"
     local game="${ARGS[0]}" save="${ARGS[1]}"
     require_game "$game"
     lock
@@ -298,6 +299,6 @@ save_delete() {
     require_save "$game" "$save"
     [[ "$save" != "$SAVE" ]] || die "$save is the active save of $game: load another one first."
     confirm "Delete the save $save of $game and all its backups?" || die "Nothing was deleted."
-    rm -rf -- "${ROOT:?}/backups/$game/$save"
+    rm -rf -- "${BACKUP_DIR:?}/$game/$save"
     info "The save $save of $game was deleted."
 }

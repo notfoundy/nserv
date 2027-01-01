@@ -1,7 +1,7 @@
 # Web interface
 
 Controls `nserv` from a browser. It runs on the VPS, next to `nserv`. If it is down, the games keep
-running and `./nserv` still works over SSH.
+running and `nserv` still works over SSH.
 
 - **Games**: see their state, start, stop, update.
 - **Saves**: load, create, import, download, restore, delete.
@@ -22,10 +22,10 @@ Then, as the user who runs `nserv`, run this and answer `y` when it offers the w
 
 It asks for the domain name and an e-mail for [Let's Encrypt](https://letsencrypt.org), which
 provides the certificate, then starts the interface and Traefik. The password is generated in
-`web/.env`:
+`/etc/nserv/web.env`:
 
 ```sh
-cat web/.env
+cat /etc/nserv/web.env
 ```
 
 Rootless Podman cannot use the ports 80 and 443 by default: allow it with the
@@ -44,29 +44,30 @@ To add a domain name later, run `./install.sh` again.
 
 ## Maintenance
 
-| Command              | Effect                                                                  |
-| -------------------- | ----------------------------------------------------------------------- |
-| `./nserv web update` | Install the latest release, or go back if it doesn't start, and Traefik |
-| `./nserv web status` | Show the state of the service                                           |
-| `./nserv web logs`   | Follow the logs                                                         |
+| Command            | Effect                                                                  |
+| ------------------ | ----------------------------------------------------------------------- |
+| `nserv web update` | Install the latest release, or go back if it doesn't start, and Traefik |
+| `nserv web status` | Show the state of the service                                           |
+| `nserv web logs`   | Follow the logs                                                         |
 
-Pull the repo before `./nserv web update`, so that `nserv` and the interface stay in step.
+To update `nserv` too, run `git pull && ./install.sh` in the repo: it also installs the latest release of the
+interface.
 
-The output of the last operation is in `web/last-run.log`. Restarting the interface does not
+The output of the last operation is in `/var/lib/nserv/nserv-web.log`. Restarting the interface does not
 interrupt it.
 
 No certificate? Look at the logs of Traefik: `docker logs nserv-proxy-traefik-1`.
 
 ## Settings
 
-In `web/.env`. Run `systemctl --user restart nserv-web` after a change.
+In `/etc/nserv/web.env`. Run `systemctl --user restart nserv-web` after a change.
 
-| Variable       | Role                                                                  |
-| -------------- | --------------------------------------------------------------------- |
-| `WEB_PASSWORD` | Password, at least 12 characters. Changing it logs everyone out       |
-| `WEB_ADDR`     | Listening address (`127.0.0.1:8090`). Also change `proxy/nserv.yml`   |
+| Variable       | Role                                                                                    |
+| -------------- | --------------------------------------------------------------------------------------- |
+| `WEB_PASSWORD` | Password, at least 12 characters. Changing it logs everyone out                         |
+| `WEB_ADDR`     | Listening address (`127.0.0.1:8090`). Then run `./install.sh` if there is a domain name |
 
-In `proxy/.env`, `DOMAIN` and `ACME_EMAIL`. Run `./install.sh` after a change.
+In `/etc/nserv/proxy.env`, `DOMAIN` and `ACME_EMAIL`. Run `./install.sh` after a change.
 
 ## Security
 

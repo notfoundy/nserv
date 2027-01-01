@@ -16,12 +16,12 @@ helper() {
     local game="$1" mode="$2" script="$3"
     shift 3
     engine run --rm --interactive --network none --security-opt label=disable \
-        --volume "$ROOT/data/$game:/data:$mode" --workdir /data \
+        --volume "$DATA_DIR/$game:/data:$mode" --workdir /data \
         "$HELPER_IMAGE" sh -euc "$script" sh "$@"
 }
 
 load_backup_paths() {
-    local file="$ROOT/games/$1/backup-paths" path
+    local file="$INSTALL_DIR/games/$1/backup-paths" path
     [[ -f "$file" ]] || die "Missing file: games/$1/backup-paths"
     mapfile -t BACKUP_PATHS < <(grep -vE '^[[:space:]]*(#|$)' "$file")
     [[ ${#BACKUP_PATHS[@]} -gt 0 ]] || die "games/$1/backup-paths is empty."
@@ -48,10 +48,10 @@ backup_game() {
     BACKUP_ARCHIVE=""
     load_backup_paths "$game"
     load_save "$game" || return 1
-    dir="$ROOT/backups/$game/$SAVE"
+    dir="$BACKUP_DIR/$game/$SAVE"
     archive="$dir/$prefix$(date +%Y%m%d-%H%M%S).tar.gz"
-    mkdir -p "$dir" "$ROOT/data/$game"
-    chmod 700 "$ROOT/backups/$game" "$dir"
+    mkdir -p "$dir" "$DATA_DIR/$game"
+    chmod 700 "$BACKUP_DIR/$game" "$dir"
 
     archive_save "$game" >"$archive.part" || code=$?
 
@@ -66,7 +66,7 @@ backup_game() {
     fi
     mv "$archive.part" "$archive"
     BACKUP_ARCHIVE="$archive"
-    info "Backup: ${archive#"$ROOT"/}"
+    info "Backup: $archive"
 }
 
 # Prunes the active save. pre-restore-* archives are never deleted automatically.
@@ -77,7 +77,7 @@ prune_backups() {
     [[ "$keep" -ge 1 ]] || keep=1
     while read -r old; do
         rm -f -- "$old"
-    done < <(printf '%s\n' "$ROOT/backups/$1/$SAVE"/[0-9]*.tar.gz | sort -r | tail -n +"$((keep + 1))")
+    done < <(printf '%s\n' "$BACKUP_DIR/$1/$SAVE"/[0-9]*.tar.gz | sort -r | tail -n +"$((keep + 1))")
 }
 
 # extract_backup <game> <archive> <save>: puts an archive in place as the active save.
@@ -118,7 +118,7 @@ extract_backup() {
 # clear_save <game> <save>: starts an empty save, the game will create a new world.
 clear_save() {
     local game="$1" save="$2"
-    mkdir -p "$ROOT/data/$game"
+    mkdir -p "$DATA_DIR/$game"
     # shellcheck disable=SC2016
     helper "$game" rw '
         save="$1"
@@ -148,7 +148,7 @@ clean_archive() {
 # stdout. The files can be in any folder, and games/<game>/import.sh sorts the ones of the game itself.
 import_archive() {
     local script="" owner
-    [[ ! -f "$ROOT/games/$1/import.sh" ]] || script="$(<"$ROOT/games/$1/import.sh")"
+    [[ ! -f "$INSTALL_DIR/games/$1/import.sh" ]] || script="$(<"$INSTALL_DIR/games/$1/import.sh")"
     owner="$(env_id "$1" PUID):$(env_id "$1" PGID)"
     # shellcheck disable=SC2016
     engine run --rm --interactive --network none "$HELPER_IMAGE" sh -euc '
@@ -196,7 +196,8 @@ import_archive() {
 
 # env_id <game> <PUID|PGID>: the images use 1000 by default.
 env_id() {
-    local id=""
-    [[ ! -r "$ROOT/games/$1/.env" ]] || id="$(sed -n "s/^$2=[\"']\{0,1\}\([0-9][0-9]*\).*/\1/p" "$ROOT/games/$1/.env" | tail -n 1)"
+    local id="" file
+    file="$(game_env_file "$1")"
+    [[ ! -r "$file" ]] || id="$(sed -n "s/^$2=[\"']\{0,1\}\([0-9][0-9]*\).*/\1/p" "$file" | tail -n 1)"
     echo "${id:-1000}"
 }

@@ -11,15 +11,15 @@ services:
     user: "0:0"
     entrypoint: ["bash", "/start.sh"]
     environment:
-      SERVER_NAME: ${SERVER_NAME:?must be set in games/windrose/.env}
-      SERVER_PASSWORD: ${SERVER_PASSWORD:?must be set in games/windrose/.env}
+      SERVER_NAME: ${SERVER_NAME:?must be set in /etc/nserv/games/windrose.env}
+      SERVER_PASSWORD: ${SERVER_PASSWORD:?must be set in /etc/nserv/games/windrose.env}
       MAX_PLAYERS: ${MAX_PLAYERS:-4}
     ports:
       - "7777:7777/tcp"
       - "7777:7777/udp"
     volumes:
       - ./start.sh:/start.sh:ro,z
-      - ${GAME_DATA_DIR:?run through ./nserv}:/home/ue_user/app/R5/Saved:z
+      - ${GAME_DATA_DIR:?run through nserv}:/home/ue_user/app/R5/Saved:z
     healthcheck:
       # 1E61 is port 7777 in hexadecimal: the image has no network tools.
       test: ["CMD-SHELL", "cat /proc/net/tcp* /proc/net/udp* | grep -q ':1E61 '"]

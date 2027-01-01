@@ -7,11 +7,13 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 APP="$TMP/app"
-mkdir -p "$APP/games/demo" "$TMP/bin" "$TMP/state"
+export NSERV_INSTALL_DIR="$APP" NSERV_CONFIG_DIR="$TMP/etc" NSERV_DATA_DIR="$TMP/srv/data"
+export NSERV_BACKUP_DIR="$TMP/srv/backups" NSERV_STATE_DIR="$TMP/var"
+mkdir -p "$APP/games/demo" "$TMP/etc/games" "$TMP/var" "$TMP/bin" "$TMP/state"
 cp -R "$REPO/nserv" "$REPO/lib" "$REPO/systemd" "$APP/"
 printf 'services:\n  demo:\n    image: example/demo:latest\n' >"$APP/games/demo/compose.yml"
 echo saves >"$APP/games/demo/backup-paths"
-touch "$APP/games/demo/.env"
+touch "$TMP/etc/games/demo.env"
 
 export STATE="$TMP/state" PATH="$TMP/bin:$PATH" GAME_ENGINE=docker START_CHECK_SECONDS=1
 export CHECK_SECONDS=1
@@ -66,7 +68,7 @@ if called ' (pull|up --detach)$'; then fail "nothing should start without an act
 touch "$STATE/running"
 update || fail "same version"
 called ' up --detach$' || fail "the game should restart"
-compgen -G "$APP/backups/demo/main/*.tar.gz" >/dev/null || fail "no backup"
+compgen -G "$TMP/srv/backups/demo/main/*.tar.gz" >/dev/null || fail "no backup"
 if called '^image rm'; then fail "the current image was removed"; fi
 
 echo sha256:v2 >"$STATE/remote"

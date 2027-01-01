@@ -8,15 +8,15 @@ services:
     mem_limit: ${MEMORY_LIMIT:-16g}
     security_opt:
       - no-new-privileges:true
-    env_file: .env
+    env_file: ${GAME_ENV_FILE:?run through nserv}
     environment:
-      SERVER_ROLE_0_PASSWORD: ${SERVER_ROLE_0_PASSWORD:?must be set in games/enshrouded/.env}
-      SERVER_ROLE_1_PASSWORD: ${SERVER_ROLE_1_PASSWORD:?must be set in games/enshrouded/.env}
+      SERVER_ROLE_0_PASSWORD: ${SERVER_ROLE_0_PASSWORD:?must be set in /etc/nserv/games/enshrouded.env}
+      SERVER_ROLE_1_PASSWORD: ${SERVER_ROLE_1_PASSWORD:?must be set in /etc/nserv/games/enshrouded.env}
       SERVER_QUERYPORT: 15637
     ports:
       - "15637:15637/udp"
     volumes:
-      - ${GAME_DATA_DIR:?run through ./nserv}:/opt/enshrouded:z
+      - ${GAME_DATA_DIR:?run through nserv}:/opt/enshrouded:z
     healthcheck:
       test: ["CMD-SHELL", "supervisorctl status enshrouded-server | grep -q RUNNING"]
       interval: 30s

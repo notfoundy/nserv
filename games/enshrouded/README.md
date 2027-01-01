@@ -12,32 +12,32 @@ Open this in the hosting provider's firewall:
 
 ## Settings
 
-In `.env`:
+In `/etc/nserv/games/enshrouded.env`:
 
-| Variable                         | Role                                                     |
-| -------------------------------- | -------------------------------------------------------- |
-| `SERVER_NAME`                    | Server name                                              |
-| `SERVER_SLOT_COUNT`              | Maximum number of players (1 to 16)                      |
-| `SERVER_ROLE_0_PASSWORD`         | Password to join as an admin (required)                  |
-| `SERVER_ROLE_1_PASSWORD`         | Password to join as a friend (required)                  |
-| `SERVER_ROLE_<n>_NAME`           | Role name                                                |
-| `SERVER_ROLE_<n>_CAN_*`          | [Permissions][roles] of the role                         |
-| `MEMORY_LIMIT`                   | Maximum RAM                                              |
-| `PUID` / `PGID`                  | Owner of the files in `data/`                            |
+| Variable                 | Role                                     |
+| ------------------------ | ---------------------------------------- |
+| `SERVER_NAME`            | Server name                              |
+| `SERVER_SLOT_COUNT`      | Maximum number of players (1 to 16)      |
+| `SERVER_ROLE_0_PASSWORD` | Password to join as an admin (required)  |
+| `SERVER_ROLE_1_PASSWORD` | Password to join as a friend (required)  |
+| `SERVER_ROLE_<n>_NAME`   | Role name                                |
+| `SERVER_ROLE_<n>_CAN_*`  | [Permissions][roles] of the role         |
+| `MEMORY_LIMIT`           | Maximum RAM                              |
+| `PUID` / `PGID`          | Owner of the files in `/srv/nserv/data/` |
 
-Give your friends the friend password only: the password decides the role. Run `./nserv update` after
+Give your friends the friend password only: the password decides the role. Run `nserv update` after
 a change.
 
 [roles]: https://github.com/mornedhels/enshrouded-server/blob/main/docs/SERVER_ROLES.md
 
 ## Playing
 
-1. The first start downloads several GB: follow it with `./nserv logs`.
+1. The first start downloads several GB: follow it with `nserv logs`.
 2. In Steam: _View_ → _Game Servers_ → _Favorites_ → _+_ → `<VPS IP>:15637`.
 3. In-game: _Play_ → _Join_, pick the server and type the password of your role.
 
 The game updates when the server starts, so the nightly update is enough. To get a game patch right
-away, run `./nserv update`.
+away, run `nserv update`.
 
 ## Saves
 

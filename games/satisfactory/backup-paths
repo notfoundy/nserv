@@ -1,4 +1,4 @@
-# Paths relative to data/satisfactory/, one per line.
+# Paths relative to /srv/nserv/data/satisfactory/, one per line.
 # Only the saves: the configuration stays in place, and Steam can download the rest again.
 saved/server
 saved/blueprints

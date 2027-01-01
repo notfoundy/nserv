@@ -7,17 +7,17 @@ services:
     mem_limit: ${MEMORY_LIMIT:-8g}
     security_opt:
       - no-new-privileges:true
-    env_file: .env
+    env_file: ${GAME_ENV_FILE:?run through nserv}
     environment:
-      SERVERADMINPASSWORD: ${SERVERADMINPASSWORD:?must be set in games/satisfactory/.env}
-      SERVERPASSWORD: ${SERVERPASSWORD:?must be set in games/satisfactory/.env}
+      SERVERADMINPASSWORD: ${SERVERADMINPASSWORD:?must be set in /etc/nserv/games/satisfactory.env}
+      SERVERPASSWORD: ${SERVERPASSWORD:?must be set in /etc/nserv/games/satisfactory.env}
     # The game does not support remapping 7777: keep the same numbers on both sides.
     ports:
       - "7777:7777/tcp"
       - "7777:7777/udp"
       - "8888:8888/tcp"
     volumes:
-      - ${GAME_DATA_DIR:?run through ./nserv}:/config:z
+      - ${GAME_DATA_DIR:?run through nserv}:/config:z
     healthcheck:
       test: ["CMD", "bash", "/home/steam/healthcheck.sh"]
       interval: 30s

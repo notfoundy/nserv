@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Runs inside the container. The image takes no environment variables: this copies the settings from
-# .env into PalWorldSettings.ini, starts the game, and saves the world before stopping.
+# the .env file into PalWorldSettings.ini, starts the game, and saves the world before stopping.
 set -euo pipefail
 
 APP="${APP:-/pal/Package}"

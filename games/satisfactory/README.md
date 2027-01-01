@@ -15,7 +15,7 @@ Stuck on the loading screen? Port 8888 is probably closed.
 
 ## Settings
 
-In `.env`:
+In `/etc/nserv/games/satisfactory.env`:
 
 | Variable              | Role                                        |
 | --------------------- | ------------------------------------------- |
@@ -26,27 +26,27 @@ In `.env`:
 | `AUTOSAVENUM`         | Number of autosaves kept                    |
 | `MEMORY_LIMIT`        | Maximum RAM                                 |
 | `SKIPUPDATE`          | `true` to stop updating the game on startup |
-| `PUID` / `PGID`       | Owner of the files in `data/`               |
+| `PUID` / `PGID`       | Owner of the files in `/srv/nserv/data/`    |
 
 The name and passwords only apply on the first start: change them in-game afterwards. For the rest,
-run `./nserv update` after a change.
+run `nserv update` after a change.
 
 ## Playing
 
-1. The first start downloads several GB: follow it with `./nserv logs`.
+1. The first start downloads several GB: follow it with `nserv logs`.
 2. In-game: _Server Manager_ → _Add Server_ → VPS IP, port 7777.
 3. Save in-game before stopping or switching.
 
 The game updates when the server starts, so the nightly update is enough. To get a game patch right
-away, run `./nserv update`.
+away, run `nserv update`.
 
 ## Saves
 
 A save holds the `.sav` files, with the factory and its players, and the blueprints. The name and
 passwords of the server are not part of it.
 
-The server remembers the name of the session to load. After `./nserv save use`, if the game does not
-load, pick the session in _Server Manager_ → _Manage Saves_. After `./nserv save new`, create the game
+The server remembers the name of the session to load. After `nserv save use`, if the game does not
+load, pick the session in _Server Manager_ → _Manage Saves_. After `nserv save new`, create the game
 in _Server Manager_ → _Create Game_.
 
 To import a game, send its `.sav` files, with the `blueprints` folder if you want to keep it.

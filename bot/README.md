@@ -1,7 +1,7 @@
 # Saba-chan
 
 Discord bot for `nserv`. It runs on the VPS, next to `nserv`, and opens no port. If it is down, the
-games keep running and `./nserv` still works over SSH.
+games keep running and `nserv` still works over SSH.
 
 | Command          | Effect                                     |
 | ---------------- | ------------------------------------------ |
@@ -41,20 +41,21 @@ running when you are logged out. It can be run again safely: the configuration i
 
 ## Maintenance
 
-| Command              | Effect                                                     |
-| -------------------- | ---------------------------------------------------------- |
-| `./nserv bot update` | Install the latest release, or go back if it doesn't start |
-| `./nserv bot status` | Show the state of the service                              |
-| `./nserv bot logs`   | Follow the logs                                            |
+| Command            | Effect                                                     |
+| ------------------ | ---------------------------------------------------------- |
+| `nserv bot update` | Install the latest release, or go back if it doesn't start |
+| `nserv bot status` | Show the state of the service                              |
+| `nserv bot logs`   | Follow the logs                                            |
 
-Pull the repo before `./nserv bot update`, so that `nserv` and the bot stay in step.
+To update `nserv` too, run `git pull && ./install.sh` in the repo: it also installs the latest release of the
+bot.
 
-The output of the last switch, stop or update is in `bot/last-run.log`. Restarting the bot does not
+The output of the last switch, stop or update is in `/var/lib/nserv/saba-chan.log`. Restarting the bot does not
 interrupt a switch in progress, but if that switch then fails, the failure is not announced.
 
 ## Settings
 
-In `bot/.env`. Run `systemctl --user restart saba-chan` after a change.
+In `/etc/nserv/bot.env`. Run `systemctl --user restart saba-chan` after a change.
 
 | Variable          | Role                                                       |
 | ----------------- | ---------------------------------------------------------- |

@@ -9,6 +9,8 @@ CHECK_SECONDS="${CHECK_SECONDS:-30}"
 # empty server only receives a few.
 PLAYING_PACKETS_PER_SECOND=10
 
+# shellcheck source=lib/paths.sh
+source "$ROOT/lib/paths.sh"
 # shellcheck source=lib/log.sh
 source "$ROOT/lib/log.sh"
 # shellcheck source=lib/engine.sh

@@ -14,14 +14,14 @@ services:
     environment:
       SERVER_NAME: ${SERVER_NAME:-Palworld}
       SERVER_DESCRIPTION: ${SERVER_DESCRIPTION:-}
-      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?must be set in games/palworld/.env}
-      SERVER_PASSWORD: ${SERVER_PASSWORD:?must be set in games/palworld/.env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?must be set in /etc/nserv/games/palworld.env}
+      SERVER_PASSWORD: ${SERVER_PASSWORD:?must be set in /etc/nserv/games/palworld.env}
       PLAYERS: ${PLAYERS:-32}
     ports:
       - "8211:8211/udp"
     volumes:
       - ./start.sh:/start.sh:ro,z
-      - ${GAME_DATA_DIR:?run through ./nserv}:/pal/Package/Pal/Saved:z
+      - ${GAME_DATA_DIR:?run through nserv}:/pal/Package/Pal/Saved:z
     healthcheck:
       # 2013 is port 8211 in hexadecimal: this needs no network tool in the image.
       test: ["CMD-SHELL", "cat /proc/net/udp* | grep -q ':2013 '"]

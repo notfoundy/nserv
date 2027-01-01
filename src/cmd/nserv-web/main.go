@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"syscall"
 	"time"
 
@@ -27,23 +26,14 @@ const minPasswordLength = 12
 func run() error {
 	password := os.Getenv("WEB_PASSWORD")
 	if len(password) < minPasswordLength {
-		return fmt.Errorf("WEB_PASSWORD must be set in web/.env, with at least %d characters", minPasswordLength)
+		return fmt.Errorf("WEB_PASSWORD must be set in /etc/nserv/web.env, with at least %d characters", minPasswordLength)
 	}
-	// The binary lives in web/, next to nserv's own files.
-	executable, err := os.Executable()
+	client, stateDir, err := nserv.NewClient("nserv-web")
 	if err != nil {
 		return err
 	}
-	dir := filepath.Dir(executable)
-	client := &nserv.Client{
-		Path:    filepath.Join(dir, "..", "nserv"),
-		LogPath: filepath.Join(dir, "last-run.log"),
-	}
-	if _, err := os.Stat(client.Path); err != nil {
-		return fmt.Errorf("the program must stay in the web/ folder of nserv: %w", err)
-	}
 
-	app, err := NewApp(client, NewAuth(password), dir)
+	app, err := NewApp(client, NewAuth(password), stateDir)
 	if err != nil {
 		return err
 	}

@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
@@ -53,7 +52,7 @@ func loadConfig() (Config, error) {
 		Language:       cmp.Or(os.Getenv("BOT_LANG"), "fr"),
 	}
 	if cfg.Token == "" || len(cfg.ChannelIDs) == 0 {
-		return cfg, errors.New("DISCORD_TOKEN and CHANNEL_ID must be set in bot/.env")
+		return cfg, errors.New("DISCORD_TOKEN and CHANNEL_ID must be set in /etc/nserv/bot.env")
 	}
 	var err error
 	cfg.Location, err = time.LoadLocation(cmp.Or(os.Getenv("TZ"), "Europe/Paris"))
@@ -104,18 +103,9 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	// The binary lives in bot/, next to nserv's own files.
-	executable, err := os.Executable()
+	client, _, err := nserv.NewClient("saba-chan")
 	if err != nil {
 		return err
-	}
-	dir := filepath.Dir(executable)
-	client := &nserv.Client{
-		Path:    filepath.Join(dir, "..", "nserv"),
-		LogPath: filepath.Join(dir, "last-run.log"),
-	}
-	if _, err := os.Stat(client.Path); err != nil {
-		return fmt.Errorf("the bot must stay in the bot/ folder of nserv: %w", err)
 	}
 
 	session, err := discordgo.New("Bot " + cfg.Token)

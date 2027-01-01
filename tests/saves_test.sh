@@ -7,13 +7,15 @@ TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 
 APP="$TMP/app"
-DATA="$APP/data/demo"
-BACKUPS="$APP/backups/demo"
-mkdir -p "$APP/games/demo" "$TMP/bin" "$TMP/state"
+DATA="$TMP/srv/data/demo"
+BACKUPS="$TMP/srv/backups/demo"
+export NSERV_INSTALL_DIR="$APP" NSERV_CONFIG_DIR="$TMP/etc" NSERV_DATA_DIR="$TMP/srv/data"
+export NSERV_BACKUP_DIR="$TMP/srv/backups" NSERV_STATE_DIR="$TMP/var"
+mkdir -p "$APP/games/demo" "$TMP/etc/games" "$TMP/var" "$TMP/bin" "$TMP/state"
 cp -R "$REPO/nserv" "$REPO/lib" "$APP/"
 printf 'services:\n  demo:\n    image: example/demo:latest\n' >"$APP/games/demo/compose.yml"
 printf '# comment\ngame/worlds\ngame/world id\n' >"$APP/games/demo/backup-paths"
-touch "$APP/games/demo/.env"
+touch "$TMP/etc/games/demo.env"
 
 export STATE="$TMP/state" PATH="$TMP/bin:$PATH" GAME_ENGINE=docker START_CHECK_SECONDS=1
 
@@ -177,8 +179,8 @@ PY
 imported() {
     rm -rf "$TMP/got"
     mkdir "$TMP/got"
-    tar -xzf "$APP/backups/$1/pc"/*.tar.gz -C "$TMP/got"
-    rm -r "$APP/backups/$1/pc"
+    tar -xzf "$TMP/srv/backups/$1/pc"/*.tar.gz -C "$TMP/got"
+    rm -r "$TMP/srv/backups/$1/pc"
     (cd "$TMP/got" && find . -type f | sort)
 }
 
@@ -198,7 +200,7 @@ import_gives demo ./game/worlds/world
 head -c 60 "$TMP/save.zip" >"$TMP/cut.zip"
 refused save import demo bad "$TMP/cut.zip"
 
-printf 'PUID=1234\nPGID=1235\n' >"$APP/games/enshrouded/.env"
+printf 'PUID=1234\nPGID=1235\n' >"$TMP/etc/games/enshrouded.env"
 world=$'./server/savegame/3ad85aea\n./server/savegame/3ad85aea-1\n./server/savegame/3ad85aea-index'
 zip_files my\ save/3ad85aea{,-1,-index}
 import_gives enshrouded "$world"
@@ -269,7 +271,7 @@ zip_files Saves/v3/friends/AutoSave_1.save.gz
 import_gives vrising ./persistentdata/Saves/v3/world/AutoSave_1.save.gz
 zip_files v4/{one,two}/AutoSave_1.save.gz
 refused save import vrising bad "$TMP/save.zip"
-if compgen -G "$APP/backups/*/bad" >/dev/null; then fail "a refused import added a save"; fi
+if compgen -G "$TMP/srv/backups/*/bad" >/dev/null; then fail "a refused import added a save"; fi
 for game in "$REPO"/games/*/; do rm -r "$APP/games/$(basename "$game")"; done
 
 # Names.

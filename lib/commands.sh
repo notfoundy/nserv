@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# One cmd_* function per ./nserv command.
+# One cmd_* function per nserv command.
 
 cmd_list() {
     local game
@@ -14,7 +14,7 @@ cmd_status() {
     case "${1:-}" in
         "") ;;
         --json) status_json; return ;;
-        *) die "Usage: ./nserv status [--json]" ;;
+        *) die "Usage: nserv status [--json]" ;;
     esac
     load_active
     if [[ ${#ACTIVE[@]} -eq 0 ]]; then
@@ -43,7 +43,7 @@ status_json() {
 }
 
 cmd_switch() {
-    [[ $# -eq 1 ]] || die "Usage: ./nserv switch <game>"
+    [[ $# -eq 1 ]] || die "Usage: nserv switch <game>"
     local target="$1" game previous="" others=()
     require_game "$target"
     lock
@@ -70,7 +70,7 @@ cmd_switch() {
         rollback "$previous"
     fi
     remove_old_images "$target"
-    info "$target is running. Follow the startup with: ./nserv logs"
+    info "$target is running. Follow the startup with: nserv logs"
 }
 
 rollback() {
@@ -106,7 +106,7 @@ cmd_update() {
         die "Update cancelled because the backup failed, $GAME was restarted."
     fi
     prune_backups "$GAME"
-    start_game "$GAME" || die "$GAME fails to restart. Its saves are in backups/$GAME/$SAVE/."
+    start_game "$GAME" || die "$GAME fails to restart. Its saves are in $BACKUP_DIR/$GAME/$SAVE/."
     remove_old_images "$GAME"
     info "$GAME was restarted."
 }
@@ -147,12 +147,12 @@ confirm() {
 
 cmd_restore() {
     parse_yes "$@"
-    [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: ./nserv restore <game> <archive> [--yes]"
+    [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: nserv restore <game> <archive> [--yes]"
     local game="${ARGS[0]}" archive was_active=false
     require_game "$game"
     lock
     load_save "$game" || exit 1
-    archive="$ROOT/backups/$game/$SAVE/${ARGS[1]}"
+    archive="$BACKUP_DIR/$game/$SAVE/${ARGS[1]}"
     [[ -f "$archive" ]] || archive="${ARGS[1]}"
     [[ -f "$archive" ]] || die "Archive not found in the active save, $SAVE: ${ARGS[1]}"
     gzip -t "$archive" || die "Corrupt archive: $archive"
