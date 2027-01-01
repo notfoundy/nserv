@@ -1,0 +1,4 @@
+# Paths relative to data/windrose/, one per line.
+SaveProfiles
+# Holds the ID of the world to load.
+ServerDescription.json

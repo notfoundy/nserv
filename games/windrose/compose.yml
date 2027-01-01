@@ -1,0 +1,34 @@
+services:
+  windrose:
+    # Official image. It contains the game: see "Updating" in README.md.
+    image: docker.io/windroseserver/windroseserver:0.10.0.9.32-22d39a16@sha256:2ccfe3319d0b4f9637ba08dbefb44f8c64c97309ba1b5e4c152e418ef63755d7
+    restart: unless-stopped
+    stop_grace_period: 2m
+    mem_limit: ${MEMORY_LIMIT:-12g}
+    security_opt:
+      - no-new-privileges:true
+    # start.sh fixes the owner of the saves, then runs the game as the image's own user.
+    user: "0:0"
+    entrypoint: ["bash", "/start.sh"]
+    environment:
+      SERVER_NAME: ${SERVER_NAME:?must be set in games/windrose/.env}
+      SERVER_PASSWORD: ${SERVER_PASSWORD:?must be set in games/windrose/.env}
+      MAX_PLAYERS: ${MAX_PLAYERS:-4}
+    ports:
+      - "7777:7777/tcp"
+      - "7777:7777/udp"
+    volumes:
+      - ./start.sh:/start.sh:ro,z
+      - ${GAME_DATA_DIR:?run through ./nserv}:/home/ue_user/app/R5/Saved:z
+    healthcheck:
+      # 1E61 is port 7777 in hexadecimal: the image has no network tools.
+      test: ["CMD-SHELL", "cat /proc/net/tcp* /proc/net/udp* | grep -q ':1E61 '"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 10m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
