@@ -22,7 +22,7 @@ const fakeNserv = `#!/bin/sh
 cd "$(dirname "$0")"
 echo "$*" >>calls
 case "$*" in
-"status --json") echo '{"busy":false,"games":[
+"status --json") echo '{"busy":false,"active":"palworld","operation":null,"games":[
 	{"name":"palworld","state":"running","health":"healthy","restarts":0},
 	{"name":"windrose","state":"absent","health":"none","restarts":0}]}' ;;
 "save list"*) echo '{"games":[{"name":"palworld","saves":[

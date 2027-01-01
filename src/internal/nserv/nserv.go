@@ -31,8 +31,9 @@ type Game struct {
 
 // Snapshot is the output of "nserv status --json".
 type Snapshot struct {
-	Busy  bool   `json:"busy"`
-	Games []Game `json:"games"`
+	Busy       bool   `json:"busy"`
+	ActiveName string `json:"active"`
+	Games      []Game `json:"games"`
 }
 
 func (s Snapshot) Find(name string) (Game, bool) {
@@ -44,20 +45,8 @@ func (s Snapshot) Find(name string) (Game, bool) {
 	return Game{}, false
 }
 
-// Active returns the game nserv would act on. A crashed game counts, but running ones come first.
-func (s Snapshot) Active() (Game, bool) {
-	var active Game
-	found := false
-	for _, g := range s.Games {
-		if g.State == "running" {
-			return g, true
-		}
-		if !found && g.Phase() != PhaseStopped {
-			active, found = g, true
-		}
-	}
-	return active, found
-}
+// Active returns the game nserv acts on, which may have crashed.
+func (s Snapshot) Active() (Game, bool) { return s.Find(s.ActiveName) }
 
 // Client runs the nserv command, one operation at a time.
 type Client struct {

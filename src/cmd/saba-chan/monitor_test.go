@@ -7,7 +7,17 @@ import (
 	"nserv/internal/nserv"
 )
 
-func snap(games ...nserv.Game) nserv.Snapshot { return nserv.Snapshot{Games: games} }
+// snap makes the first game that is not stopped the active one.
+func snap(games ...nserv.Game) nserv.Snapshot {
+	s := nserv.Snapshot{Games: games}
+	for _, g := range games {
+		if g.Phase() != nserv.PhaseStopped {
+			s.ActiveName = g.Name
+			break
+		}
+	}
+	return s
+}
 
 func game(name, state, health string, restarts int) nserv.Game {
 	return nserv.Game{Name: name, State: state, Health: health, Restarts: restarts}

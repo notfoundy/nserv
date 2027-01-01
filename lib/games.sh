@@ -16,7 +16,7 @@ require_game() {
         die "Unknown game: '$1'. See nserv list."
 }
 
-active_games() {
+running_games() {
     local running game
     running="$(engine ps --format '{{.Label "com.docker.compose.project"}}')" || return 1
     while read -r game; do
@@ -24,11 +24,30 @@ active_games() {
     done < <(games)
 }
 
+# Sets WANTED, the active game, and RUNNING, which may hold others if they were started without nserv.
 load_active() {
     local out
-    out="$(active_games)" || die "Cannot list containers."
-    ACTIVE=()
-    [[ -z "$out" ]] || mapfile -t ACTIVE <<<"$out"
+    out="$(running_games)" || die "Cannot list containers."
+    RUNNING=()
+    [[ -z "$out" ]] || mapfile -t RUNNING <<<"$out"
+    # Before the first command that writes the state, the active game is the one that runs.
+    load_state || WANTED="${RUNNING[0]:-}"
+}
+
+is_running() { [[ -n "$1" && " ${RUNNING[*]-} " == *" $1 "* ]]; }
+
+# For commands that replace the files of a game: it must be stopped, then started again.
+is_active() { [[ "$1" == "$WANTED" ]] || is_running "$1"; }
+
+# Sets OTHERS, every game to stop before running only <game>, or none. The wanted one comes last.
+# shellcheck disable=SC2034
+load_others() {
+    local game
+    OTHERS=()
+    for game in "${RUNNING[@]}"; do
+        [[ "$game" == "${1:-}" || "$game" == "$WANTED" ]] || OTHERS+=("$game")
+    done
+    [[ -z "$WANTED" || "$WANTED" == "${1:-}" ]] || OTHERS+=("$WANTED")
 }
 
 # JSON fields for one game. With several containers, the one in the worst shape wins.
@@ -61,8 +80,8 @@ resolve_game() {
         return
     fi
     load_active
-    [[ ${#ACTIVE[@]} -gt 0 ]] || die "No active game: specify one."
-    GAME="${ACTIVE[0]}"
+    [[ -n "$WANTED" ]] || die "No active game: specify one."
+    GAME="$WANTED"
 }
 
 # Everything that can fail before the running game has to be stopped.

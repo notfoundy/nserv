@@ -25,8 +25,8 @@ cat >"$TMP/bin/docker" <<'SH'
 #!/bin/sh
 echo "$*" >>"$STATE/calls"
 case "$*" in
-    "compose version" | "image inspect"*) ;;
-    *" down") rm "$STATE/running" ;;
+    "compose version" | "image inspect"* | *" config --quiet" | *" pull") ;;
+    *" down") rm -f "$STATE/running" ;;
     *" up --detach") touch "$STATE/running" ;;
     *" ps --all --quiet") echo container ;;
     *" logs --tail 30") ;;
@@ -110,11 +110,16 @@ nserv save use demo coop || fail "use coop"
 world_is coop-1
 [[ ! -e "$DATA/game/world id" ]] || fail "two saves were mixed"
 
-# A stopped game stays stopped.
-rm "$STATE/running"
+# A stopped game stays stopped, a crashed one is started again.
+nserv stop || fail "stop"
 nserv save use demo main || fail "use while stopped"
 [[ ! -e "$STATE/running" ]] || fail "the game was started"
-touch "$STATE/running"
+nserv switch demo || fail "start"
+rm "$STATE/running"
+nserv save use demo main || fail "use the active save"
+nserv save use demo coop || fail "use after a crash"
+[[ -e "$STATE/running" ]] || fail "the crashed game was not started again"
+nserv save use demo main || fail "back to main after a crash"
 
 # A save that crashes the game is rolled back.
 echo coop-1 >"$STATE/broken-world"

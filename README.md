@@ -37,7 +37,7 @@ belong to the user who ran it.
 | `/etc/nserv/`           | Settings and passwords: `games/<game>.env`, `bot.env`, `web.env`, `proxy.env` |
 | `/srv/nserv/data/`      | Files of the games                                                            |
 | `/srv/nserv/backups/`   | Backups                                                                       |
-| `/var/lib/nserv/`       | Lock, output of the last operations, uploads in progress                      |
+| `/var/lib/nserv/`       | Active game, lock, output of the last operations, uploads in progress         |
 
 ## Commands
 
@@ -57,6 +57,10 @@ belong to the user who ran it.
 | `nserv web update`               | Update the web interface, see below         |
 
 If a game crashes right after a `switch`, the previous one is restarted.
+
+The active game is the last one `nserv` started, until `nserv stop`. It stays active if it crashes:
+`switch` to the same game, or `update`, starts it again. `nserv status` also shows a command that was
+interrupted, and the games started without `nserv`.
 
 ## Saves and backups
 
@@ -108,7 +112,7 @@ and `save delete`. Messages go to stderr, and the exit code is not 0 on failure.
 
 Every night at 5:00, in the time zone of the VPS, a systemd timer runs `nserv update`: the active
 game is backed up, updated and restarted, even without a new version. If the new version does not
-start, it is not rolled back.
+start, it is not rolled back. An active game that crashed is started again.
 
 If someone is playing, nothing is restarted and the next try is the following night. This is guessed
 from the network traffic of the game, measured for 30 seconds. `nserv update` does not check it.

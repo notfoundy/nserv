@@ -181,10 +181,11 @@ put_save() {
 replace_save() {
     local game="$1" target="$2" archive="$3" previous="$SAVE" previous_archive was_active=false
     load_active
-    [[ " ${ACTIVE[*]-} " != *" $game "* ]] || was_active=true
+    ! is_active "$game" || was_active=true
     load_backup_paths "$game"
     ensure_helper
 
+    begin_operation save "$game"
     if $was_active; then stop_game "$game" || die "Cannot stop $game."; fi
     if ! backup_game "$game"; then
         if $was_active; then start_game "$game" || err "$game could not be restarted."; fi
@@ -201,6 +202,7 @@ replace_save() {
     fi
     # An empty save has no backup yet: its folder makes it appear in the list once inactive.
     mkdir -p "$BACKUP_DIR/$game/$target"
+    end_operation
     info "$target is now the active save of $game."
 }
 

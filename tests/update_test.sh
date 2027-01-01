@@ -26,11 +26,13 @@ echo "$*" >>"$STATE/calls"
 case "$*" in
     "compose version" | *" config --quiet") ;;
     *" pull") [ ! -e "$STATE/offline" ] && cp "$STATE/remote" "$STATE/local" ;;
-    *" down") rm "$STATE/running" ;;
+    *" down") rm -f "$STATE/running" ;;
     *" up --detach") touch "$STATE/running" ;;
     *" ps --all --quiet") echo container ;;
+    "compose "*" ps --all") ;;
     "ps --format"*) [ ! -e "$STATE/running" ] || echo game-demo ;;
-    "ps --quiet --filter"*) echo container ;;
+    "ps --quiet --filter"*) [ ! -e "$STATE/running" ] || echo container ;;
+    "ps --all --quiet --filter"*) echo container ;;
     "exec container cat /proc/net/dev")
         [ -e "$STATE/rate" ] || exit 1
         echo $(($(cat "$STATE/packets") + $(cat "$STATE/rate"))) >"$STATE/packets"
@@ -78,6 +80,28 @@ called '^image rm sha256:v1$' || fail "the old image was kept"
 touch "$STATE/offline"
 if update; then fail "a failed pull should fail"; fi
 if called ' down$'; then fail "the game was stopped despite the failed pull"; fi
+
+rm "$STATE/offline"
+
+# The game that was running is now known: a crash does not change which one is active.
+# status_has <text>
+status_has() {
+    "$APP/nserv" status --json >"$TMP/out" 2>&1 || fail "status"
+    python3 -m json.tool "$TMP/out" >/dev/null || fail "invalid JSON"
+    grep -qF -- "$1" "$TMP/out" || fail "missing from the status: $1"
+}
+rm "$STATE/running"
+status_has '"active":"demo","operation":null'
+update || fail "crashed game"
+[[ -e "$STATE/running" ]] || fail "the crashed game was not started again"
+
+# Left by a command that was killed.
+printf 'wanted=demo\noperation=update\ntarget=demo\n' >"$TMP/var/state"
+status_has '"active":"demo","operation":{"name":"update","game":"demo"}'
+"$APP/nserv" status >"$TMP/out" 2>&1 || fail "text status"
+grep -qx "Interrupted: update demo" "$TMP/out" || fail "the interruption is not shown"
+update || fail "after an interruption"
+status_has '"active":"demo","operation":null'
 
 # nightly_check <expected exit code>
 nightly_check() {

@@ -13,6 +13,8 @@ PLAYING_PACKETS_PER_SECOND=10
 source "$ROOT/lib/paths.sh"
 # shellcheck source=lib/log.sh
 source "$ROOT/lib/log.sh"
+# shellcheck source=lib/state.sh
+source "$ROOT/lib/state.sh"
 # shellcheck source=lib/engine.sh
 source "$ROOT/lib/engine.sh"
 # shellcheck source=lib/games.sh
@@ -20,23 +22,22 @@ source "$ROOT/lib/games.sh"
 
 die() { err "$*"; exit 255; }
 
-# Packets received so far by the active games, local traffic excluded.
+# Packets received so far by the active game, local traffic excluded.
 received_packets() {
-    local game ids id count total=0
-    for game in "${ACTIVE[@]}"; do
-        ids="$(engine ps --quiet --filter "label=com.docker.compose.project=game-$game")" || return 1
-        for id in $ids; do
-            count="$(engine exec "$id" cat /proc/net/dev |
-                awk 'NR > 2 { sub(":", " "); if ($1 != "lo") sum += $3 } END { print sum + 0 }')" || return 1
-            total=$((total + count))
-        done
+    local ids id count total=0
+    ids="$(engine ps --quiet --filter "label=com.docker.compose.project=game-$WANTED")" || return 1
+    for id in $ids; do
+        count="$(engine exec "$id" cat /proc/net/dev |
+            awk 'NR > 2 { sub(":", " "); if ($1 != "lo") sum += $3 } END { print sum + 0 }')" || return 1
+        total=$((total + count))
     done
     echo "$total"
 }
 
 detect_engine
 load_active
-[[ ${#ACTIVE[@]} -gt 0 ]] || exit 0
+# Without a game there is nothing to disturb, nor if it crashed: the update starts it again.
+is_running "$WANTED" || exit 0
 
 before="$(received_packets)" || die "Cannot read the network traffic of the game."
 sleep "$CHECK_SECONDS"

@@ -292,19 +292,19 @@ func plan(snap nserv.Snapshot, action, game string) (target, refusal string) {
 	if snap.Busy {
 		return game, "refuse.busy"
 	}
+	active, hasActive := snap.Active()
 	if action == "switch" {
 		g, ok := snap.Find(game)
 		if !ok {
 			return game, "refuse.unknown_game"
 		}
-		if g.State == "running" {
+		// Switching to the active game starts it again if it crashed.
+		if g.Name == active.Name && g.State == "running" {
 			return game, "refuse.already_active"
 		}
 		return game, ""
 	}
-	// nserv only sees running games as active.
-	active, ok := snap.Active()
-	if !ok || active.State != "running" {
+	if !hasActive {
 		return "", "refuse.no_active"
 	}
 	return active.Name, ""

@@ -79,13 +79,16 @@ func member(roles ...string) *discordgo.Member {
 }
 
 func TestStatus(t *testing.T) {
-	n, _ := fakeNserv(t, `echo '{"busy":true,"games":[{"name":"a","state":"running","health":"healthy","restarts":2}]}'`)
+	n, _ := fakeNserv(t, `echo '{"busy":true,"active":"a","operation":null,"games":[{"name":"a","state":"running","health":"healthy","restarts":2}]}'`)
 	got, err := n.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !got.Busy || len(got.Games) != 1 || got.Games[0] != game("a", "running", "healthy", 2) {
 		t.Errorf("unexpected snapshot: %+v", got)
+	}
+	if active, ok := got.Active(); !ok || active.Name != "a" {
+		t.Errorf("unexpected active game: %+v", active)
 	}
 
 	n, _ = fakeNserv(t, "echo oops >&2; exit 1")
@@ -161,6 +164,7 @@ func TestLaunchFailureAndBusy(t *testing.T) {
 
 func TestPlan(t *testing.T) {
 	running := snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
+	crashed := snap(game("a", "exited", "none", 0), game("b", "absent", "none", 0))
 	tests := []struct {
 		name, action, game string
 		snap               nserv.Snapshot
@@ -170,6 +174,8 @@ func TestPlan(t *testing.T) {
 		{"already active", "switch", "a", running, "a", "refuse.already_active"},
 		{"unknown", "switch", "zzz", running, "zzz", "refuse.unknown_game"},
 		{"stop", "stop", "", running, "a", ""},
+		{"stop a crashed game", "stop", "", crashed, "a", ""},
+		{"start a crashed game", "switch", "a", crashed, "a", ""},
 		{"nothing to update", "update", "", snap(game("a", "absent", "none", 0)), "", "refuse.no_active"},
 		{"busy", "stop", "", nserv.Snapshot{Busy: true, Games: running.Games}, "", "refuse.busy"},
 	}
@@ -231,7 +237,7 @@ func TestObserveRemarks(t *testing.T) {
 func TestSeveralServers(t *testing.T) {
 	const away = "20"
 	n, calls := fakeNserv(t, `case "$1" in
-status) echo '{"games":[{"name":"a","state":"running","health":"healthy"},{"name":"b","state":"absent"}]}' ;;
+status) echo '{"active":"a","games":[{"name":"a","state":"running","health":"healthy"},{"name":"b","state":"absent"}]}' ;;
 update) exit 1 ;;
 esac`)
 	bot, _ := testBot(t, Config{Channels: map[string]string{home: "1", away: "2"}}, n)

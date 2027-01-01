@@ -8,6 +8,8 @@ ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 source "$ROOT/lib/paths.sh"
 # shellcheck source=lib/log.sh
 source "$ROOT/lib/log.sh"
+# shellcheck source=lib/state.sh
+source "$ROOT/lib/state.sh"
 # shellcheck source=lib/engine.sh
 source "$ROOT/lib/engine.sh"
 # shellcheck source=lib/games.sh
