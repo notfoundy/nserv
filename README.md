@@ -60,7 +60,7 @@ the characters on each player's PC instead: see the README of the game.
 | `./nserv save use <game> <save>`               | Back up the active save, load another one           |
 | `./nserv save new <game> <save>`               | Back up the active save, start a new world          |
 | `./nserv save export <game> [save] [backup]`   | Write a save to stdout, by default the active one   |
-| `./nserv save import <game> <save> [file]`     | Add an exported save, without loading it            |
+| `./nserv save import <game> <save> [file]`     | Add a save from a file, without loading it          |
 | `./nserv save delete <game> <save>`            | Delete an inactive save and its backups             |
 
 If the game is running, `use` and `new` restart it. If it does not start with the other save, the
@@ -73,7 +73,9 @@ ssh <vps> nserv/nserv save export palworld > palworld.tar.gz
 ssh <vps> nserv/nserv save import palworld coop < palworld.tar.gz
 ```
 
-Only archives made by `nserv` can be imported, not yet the worlds of a single-player game.
+`import` also accepts the saves of another server or of a PC, as a `.zip` or a `.tar.gz` with a single
+world: the README of each game says which folder to send. It does not matter if that folder is inside
+another one.
 
 The last 7 backups of each save are kept, on the VPS only: download some from time to time. Backups
 made before a `restore` (`pre-restore-*`) are never deleted automatically.
@@ -118,6 +120,8 @@ Create `games/<game>/` with:
 - `.env.example`: settings, without secrets
 - `backup-paths`: the saves in `data/<game>/`, one path per line. Leave out the configuration, and
   check that the game loads the right world after `./nserv save new` and `./nserv save use`
+- `import.sh`: optional, finds the files of the game in a save that `nserv` did not export, and puts
+  them in the layout of `backup-paths`
 - `README.md`: settings and ports to open
 
 Use the publisher's official image, with the `latest` tag if it contains the game. If there is none,

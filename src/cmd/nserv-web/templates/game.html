@@ -49,7 +49,7 @@
 <form class="inline" hx-post="/games/{{.Game}}/saves/import" hx-encoding="multipart/form-data" hx-disabled-elt="find button">
 <label for="import-name">Import a save</label>
 <input id="import-name" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" title="Letters, digits, - and _" placeholder="Name">
-<input type="file" name="file" accept=".gz" required aria-label="Archive downloaded from nserv">
+<input type="file" name="file" accept=".zip,.gz" required aria-label="Save, as a .zip or .tar.gz file">
 <button>Import</button>
 <span class="sending muted">Sending…</span>
 </form>{{end}}

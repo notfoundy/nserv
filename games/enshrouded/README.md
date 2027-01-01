@@ -44,6 +44,10 @@ away, run `./nserv update`.
 A save holds the world. The characters stay on each player's PC: they keep their level and inventory
 when you change saves.
 
+To import a world, send all its files: they start with the same 8 characters, such as `3ad85aea`,
+`3ad85aea-1` and `3ad85aea-index`. On a PC they are in the `savegame` or `remote` folder, next to your
+other worlds: leave those out. `nserv` renames the files to the only world that the server loads.
+
 ## Image
 
 We found no official image, so we use

@@ -40,6 +40,9 @@ keep their progress when you change saves.
 The ID of the world is in `ServerDescription.json`, which is not part of a save: `start.sh` sets it to
 the world it finds in the save.
 
+To import a world, send the whole `RocksDB` folder: the one of the world alone lacks the version of the
+game.
+
 ## Updating
 
 The game is inside the image and its version must match the players'. We follow the `latest` tag, so

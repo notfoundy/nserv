@@ -47,7 +47,10 @@ case "$*" in
     *) echo "unexpected: $*" >&2; exit 1 ;;
 esac
 SH
-chmod +x "$TMP/bin/docker"
+# Only root can give files away.
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "chown $*" >>"$STATE/calls"\n' >"$TMP/bin/chown"
+chmod +x "$TMP/bin"/*
 export DATA
 
 nserv() { "$APP/nserv" "$@" >"$TMP/out" 2>"$TMP/err"; }
@@ -153,6 +156,105 @@ refused save import demo bad "$TMP/other.tar.gz"
 if compgen -G "$BACKUPS/bad*" >/dev/null || compgen -G "$BACKUPS/.import*" >/dev/null; then
     fail "a refused import left files behind"
 fi
+
+# Files of another server or of a PC, for each game.
+# zip_files <file...>: writes $TMP/save.zip, where every file contains its own name.
+zip_files() {
+    python3 - "$TMP/save.zip" "$@" <<'PY'
+import sys, zipfile
+with zipfile.ZipFile(sys.argv[1], "w") as z:
+    for name in sys.argv[2:]:
+        z.writestr(name, name)
+PY
+}
+
+# imported <game>: lists the files of the save that was just imported, and extracts them to $TMP/got.
+imported() {
+    rm -rf "$TMP/got"
+    mkdir "$TMP/got"
+    tar -xzf "$APP/backups/$1/pc"/*.tar.gz -C "$TMP/got"
+    rm -r "$APP/backups/$1/pc"
+    (cd "$TMP/got" && find . -type f | sort)
+}
+
+# import_gives <game> <expected files, one per line>
+import_gives() {
+    nserv save import "$1" pc "$TMP/save.zip" || fail "import for $1"
+    [[ "$(imported "$1")" == "$2" ]] || fail "$1: unexpected files: $(cd "$TMP/got" && find . -type f)"
+}
+
+for game in "$REPO"/games/*/; do
+    mkdir -p "$APP/games/$(basename "$game")"
+    cp "$game"/{compose.yml,backup-paths,import.sh} "$APP/games/$(basename "$game")/"
+done
+
+zip_files "dir/game/worlds/world" "__MACOSX/dir/game/worlds/._world"
+import_gives demo ./game/worlds/world
+head -c 60 "$TMP/save.zip" >"$TMP/cut.zip"
+refused save import demo bad "$TMP/cut.zip"
+
+printf 'PUID=1234\nPGID=1235\n' >"$APP/games/enshrouded/.env"
+world=$'./server/savegame/3ad85aea\n./server/savegame/3ad85aea-1\n./server/savegame/3ad85aea-index'
+zip_files my\ save/3ad85aea{,-1,-index}
+import_gives enshrouded "$world"
+grep -q 'chown -R 1234:1235' "$STATE/calls" || fail "the files do not belong to the game"
+zip_files server/savegame/3ad85aea{,-1,-index} server/enshrouded_server.json
+import_gives enshrouded "$world"
+zip_files remote/3bd85c7d{,-1,-index} remote/characters
+import_gives enshrouded "$world"
+[[ "$(cat "$TMP/got/server/savegame/3ad85aea-1")" == remote/3bd85c7d-1 ]] || fail "wrong Enshrouded file"
+zip_files remote/3bd85c7d remote/3ad85aea
+refused save import enshrouded bad "$TMP/save.zip"
+grep -q '^✗ Several worlds.*3ad85aea 3bd85c7d' "$TMP/err" || fail "the worlds are not listed"
+zip_files notes.txt
+refused save import enshrouded bad "$TMP/save.zip"
+
+id=0123456789ABCDEF0123456789ABCDEF
+ini=Config/LinuxServer/GameUserSettings.ini
+world="./$ini
+./SaveGames/0/$id/Level.sav
+./SaveGames/0/$id/Players/00000000000000000000000000000001.sav
+./SaveGames/0/$id/backup/world/1/Level.sav"
+zip_files "$id"/{Level.sav,WorldOption.sav,backup/world/1/Level.sav,Players/00000000000000000000000000000001.sav}
+import_gives palworld "$world"
+grep -q 'hosted on a PC' "$TMP/err" || fail "no message about the host"
+grep -qx "DedicatedServerName=$id" "$TMP/got/$ini" || fail "the Palworld world is not selected"
+zip_files Saved/SaveGames/0/"$id"/{Level.sav,backup/world/1/Level.sav,Players/00000000000000000000000000000001.sav}
+import_gives palworld "$world"
+zip_files Level.sav LevelMeta.sav
+nserv save import palworld pc "$TMP/save.zip" || fail "import of the content of a Palworld world"
+imported palworld >/dev/null
+new_id="$(sed -n 's/^DedicatedServerName=//p' "$TMP/got/$ini")"
+[[ "$new_id" =~ ^[0-9A-F]{32}$ && -f "$TMP/got/SaveGames/0/$new_id/Level.sav" ]] || fail "Palworld world ID: $new_id"
+zip_files {a,b}/Level.sav
+refused save import palworld bad "$TMP/save.zip"
+
+# An export of nserv, then a Windows server with two worlds: its configuration tells which one to load.
+other=FEDCBA9876543210FEDCBA9876543210
+for folder in LinuxServer WindowsServer; do
+    rm -rf "$TMP/pal"
+    mkdir -p "$TMP/pal/Config/$folder" "$TMP/pal/SaveGames/0/"{"$id","$other"}
+    touch "$TMP/pal/SaveGames/0/"{"$id","$other"}/Level.sav
+    printf '[/Script/Pal.PalGameLocalSettings]\r\nKept=1\r\nDedicatedServerName=%s\r\n' "$other" \
+        >"$TMP/pal/Config/$folder/GameUserSettings.ini"
+    tar -czf "$TMP/pal.tar.gz" -C "$TMP/pal" Config SaveGames
+    nserv save import palworld pc "$TMP/pal.tar.gz" || fail "import of a Palworld $folder"
+    imported palworld >/dev/null
+    grep -q "^DedicatedServerName=$other" "$TMP/got/$ini" || fail "$folder: wrong world"
+    if [[ $folder == LinuxServer ]]; then grep -q Kept "$TMP/got/$ini" || fail "an export was changed"; fi
+done
+
+zip_files SaveGames/765/{one,two}.sav SaveGames/blueprints/one/wall.sbp
+import_gives satisfactory $'./saved/blueprints/one/wall.sbp\n./saved/server/one.sav\n./saved/server/two.sav'
+zip_files World.sav
+import_gives dragonwilds ./RSDragonwilds/Saved/SaveGames/World.sav
+zip_files SaveProfiles/765/RocksDB/1.0/Worlds/ABC/{WorldDescription.json,data}
+import_gives windrose "./SaveProfiles/Default/RocksDB/1.0/Worlds/ABC/WorldDescription.json
+./SaveProfiles/Default/RocksDB/1.0/Worlds/ABC/data"
+zip_files ABC/WorldDescription.json
+refused save import windrose bad "$TMP/save.zip"
+if compgen -G "$APP/backups/*/bad" >/dev/null; then fail "a refused import added a save"; fi
+for game in "$REPO"/games/*/; do rm -r "$APP/games/$(basename "$game")"; done
 
 # Names.
 refused save new demo ../evil

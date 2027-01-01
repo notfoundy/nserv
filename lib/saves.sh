@@ -12,7 +12,7 @@ Usage: ./nserv save <command>
   use <game> <save>              back up the active save, load another one
   new <game> <save>              back up the active save, start a new world
   export <game> [save] [backup]  write a save to stdout (default: the active one, as it is now)
-  import <game> <save> [file]    add a save from an exported file (default: stdin)
+  import <game> <save> [file]    add a save from a .zip or .tar.gz (default: stdin)
   delete <game> <save> [--yes]   delete an inactive save and its backups
 USAGE
 }
@@ -264,10 +264,11 @@ save_import() {
     trap 'rm -rf "$IMPORT_DIR"' EXIT
     # Received before taking the lock: a slow upload must not block the other commands.
     cat "$file" >"$IMPORT_DIR/received" || die "Import failed: the file could not be read."
-    gzip -t "$IMPORT_DIR/received" 2>/dev/null || die "Not a .tar.gz archive, or an incomplete one."
+    [[ "$(head -c 2 "$IMPORT_DIR/received" | tr -d '\0')" == PK ]] || gzip -t "$IMPORT_DIR/received" 2>/dev/null ||
+        die "Not a .zip or .tar.gz archive, or an incomplete one."
     archive="$IMPORT_DIR/save/$(date +%Y%m%d-%H%M%S).tar.gz"
     mkdir "$IMPORT_DIR/save"
-    clean_archive <"$IMPORT_DIR/received" >"$archive" || die "Import failed, nothing was added."
+    import_archive "$game" <"$IMPORT_DIR/received" >"$archive" || die "Import failed, nothing was added."
     gzip -t "$archive" || die "Import failed, nothing was added."
 
     lock

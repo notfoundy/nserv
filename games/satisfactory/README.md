@@ -49,6 +49,8 @@ The server remembers the name of the session to load. After `./nserv save use`, 
 load, pick the session in _Server Manager_ → _Manage Saves_. After `./nserv save new`, create the game
 in _Server Manager_ → _Create Game_.
 
+To import a game, send its `.sav` files, with the `blueprints` folder if you want to keep it.
+
 ## Image
 
 There is no official image, so we use [`robtme/satisfactory-server`](https://github.com/robtme/satisfactory-server), the one named by the [Satisfactory wiki](https://satisfactory.wiki.gg/wiki/Dedicated_servers).

@@ -123,8 +123,8 @@ clear_save() {
     ' "$save" "${BACKUP_PATHS[@]}" </dev/null
 }
 
-# Archive from stdin to stdout, with only the saves of the game: an imported archive is not trusted,
-# and the ones made by older versions of nserv contain passwords.
+# Archive from stdin to stdout, with only the saves of the game: the ones made by older versions of
+# nserv contain passwords.
 clean_archive() {
     # shellcheck disable=SC2016
     engine run --rm --interactive --network none "$HELPER_IMAGE" sh -euc '
@@ -137,4 +137,61 @@ clean_archive() {
         [ $# -gt 0 ] || { echo "No known save found in this archive" >&2; exit 1; }
         tar -czf - "$@"
     ' sh "${BACKUP_PATHS[@]}"
+}
+
+# import_archive <game>: turns the .zip or .tar.gz from stdin, which is not trusted, into a backup on
+# stdout. The files can be in any folder, and games/<game>/import.sh sorts the ones of the game itself.
+import_archive() {
+    local script="" owner
+    [[ ! -f "$ROOT/games/$1/import.sh" ]] || script="$(<"$ROOT/games/$1/import.sh")"
+    owner="$(env_id "$1" PUID):$(env_id "$1" PGID)"
+    # shellcheck disable=SC2016
+    engine run --rm --interactive --network none "$HELPER_IMAGE" sh -euc '
+        fail() { echo "✗ $*" >&2; exit 1; }
+        script="$1" owner="$2"
+        shift 2
+        dir="$(mktemp -d)"
+        trap "chmod -R u+rwX \"$dir\"; rm -rf \"$dir\"" EXIT
+        export OUT="$dir/out"
+        mkdir "$dir/in" "$OUT"
+        cat >"$dir/received"
+        cd "$dir/in"
+        if [ "$(head -c 2 "$dir/received")" = PK ]; then
+            unzip -q -o "$dir/received" </dev/null >&2 || fail "This .zip file cannot be extracted."
+        else
+            tar -xzf "$dir/received" || fail "This .tar.gz file cannot be extracted."
+        fi
+        rm "$dir/received"
+        [ -z "$(find . ! -type f ! -type d)" ] || fail "Links are not allowed in an archive"
+        chmod -R u+rwX .
+        # Added by macOS.
+        find . \( -name __MACOSX -o -name "._*" \) -prune -exec rm -rf {} +
+
+        # The folder that holds the paths of the game, the least deep one.
+        root="$(for path; do
+            find . -path "*/$path" -prune | while IFS= read -r found; do echo "${found%"/$path"}"; done
+        done | awk -F/ "{ print NF, \$0 }" | sort -n | head -n 1 | cut -d " " -f 2-)"
+        if [ -n "$root" ]; then
+            for path; do
+                [ -e "$root/$path" ] || continue
+                mkdir -p "$OUT/$(dirname "$path")"
+                cp -a "$root/$path" "$OUT/$path"
+            done
+        fi
+        [ -z "$script" ] || sh -c "$script"
+
+        cd "$OUT"
+        for path; do shift; [ ! -e "$path" ] || set -- "$@" "$path"; done
+        [ $# -gt 0 ] || fail "No known save found in this archive"
+        # The archive can come from a PC: its files must belong to the user that runs the game.
+        chown -R "$owner" .
+        tar -czf - "$@"
+    ' sh "$script" "$owner" "${BACKUP_PATHS[@]}"
+}
+
+# env_id <game> <PUID|PGID>: the images use 1000 by default.
+env_id() {
+    local id=""
+    [[ ! -r "$ROOT/games/$1/.env" ]] || id="$(sed -n "s/^$2=[\"']\{0,1\}\([0-9][0-9]*\).*/\1/p" "$ROOT/games/$1/.env" | tail -n 1)"
+    echo "${id:-1000}"
 }

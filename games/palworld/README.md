@@ -41,6 +41,10 @@ stops, through the game's REST API, which is only reachable inside the container
 A save holds the world and its players: characters, Pals, inventories and bases. The settings are not
 part of it, nor of the backups: keep a copy of the options you edit by hand in `PalWorldSettings.ini`.
 
+To import a world, send its folder, which contains `Level.sav` and `Players/`. If it was hosted on a PC,
+its host will start with a new character: the game gives them another ID on a server. `nserv` leaves out
+`WorldOption.sav`, which would replace the settings and passwords of the server.
+
 ## Updating
 
 The game is inside the image and its version must match the players'. We follow the `latest` tag, so
