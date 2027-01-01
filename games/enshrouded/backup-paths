@@ -1,0 +1,4 @@
+# Paths relative to data/enshrouded/, one per line.
+# The rest is excluded: Steam can always download it again.
+server/savegame
+server/enshrouded_server.json
