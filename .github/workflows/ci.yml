@@ -38,6 +38,6 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v7
       - name: Lint the scripts
-        run: shellcheck -x nserv tests/*.sh
+        run: shellcheck -x -a nserv tests/*.sh games/*/*.sh
       - name: Test "nserv bot"
         run: tests/bot_test.sh
