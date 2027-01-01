@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"regexp"
@@ -122,7 +123,22 @@ func (n *Client) Start(done func(error), args ...string) error {
 	return nil
 }
 
+// Run waits for a short command, and sends its output to stdout. Its errors are OperationErrors.
+func (n *Client) Run(ctx context.Context, stdin io.Reader, stdout io.Writer, args ...string) error {
+	var stderr strings.Builder
+	cmd := exec.CommandContext(ctx, n.Path, args...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &stderr
+	cmd.WaitDelay = time.Second
+	if err := cmd.Run(); err != nil {
+		return &OperationError{Messages: parseErrors(stderr.String()), Err: err}
+	}
+	return nil
+}
+
 var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// StripANSI removes the colors.
+func StripANSI(s string) string { return ansi.ReplaceAllString(s, "") }
 
 // errorMessages keeps only nserv's own error lines: the rest may contain game logs, not meant for
 // a public channel.
@@ -131,8 +147,12 @@ func errorMessages(path string) []string {
 	if err != nil {
 		return nil
 	}
+	return parseErrors(string(out))
+}
+
+func parseErrors(output string) []string {
 	var messages []string
-	for line := range strings.Lines(ansi.ReplaceAllString(string(out), "")) {
+	for line := range strings.Lines(StripANSI(output)) {
 		if message, ok := strings.CutPrefix(strings.TrimSpace(line), "✗ "); ok {
 			messages = append(messages, strings.TrimSuffix(message, " Last logs:"))
 		}

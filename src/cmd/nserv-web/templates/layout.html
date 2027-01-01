@@ -1,0 +1,46 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta name="robots" content="noindex">
+<meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0}'>
+<title>{{with .}}{{title .}} · {{end}}nserv</title>
+<link rel="icon" href="/static/icon.svg?v={{assets}}" type="image/svg+xml">
+<link rel="stylesheet" href="/static/style.css?v={{assets}}">
+<script src="/static/htmx.min.js?v={{assets}}" defer></script>
+</head>{{end}}
+
+{{define "topbar"}}<header class="topbar">
+<a class="brand" href="/">nserv</a>
+<form method="post" action="/logout"><button class="quiet">Log out</button></form>
+</header>{{end}}
+
+{{define "notice"}}{{with .}}<p class="notice{{if .Error}} error{{end}}" role="{{if .Error}}alert{{else}}status{{end}}">{{.Text}}</p>{{end}}{{end}}
+
+{{define "error"}}{{template "head" ""}}
+<body>
+{{template "topbar"}}
+<main>
+<h1>Something went wrong</h1>
+<p>{{.}}</p>
+<p><a href="/">Back to the games</a></p>
+</main>
+</body>
+</html>{{end}}
+
+{{define "login"}}{{template "head" "Log in"}}
+<body class="login">
+<main>
+<h1>nserv</h1>
+<form method="post" action="/login">
+<input type="text" name="username" value="nserv" autocomplete="username" hidden>
+<label for="password">Password</label>
+<input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+{{with .Error}}<p class="notice error" role="alert">{{.}}</p>{{end}}
+<button class="primary">Log in</button>
+</form>
+</main>
+</body>
+</html>{{end}}

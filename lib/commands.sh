@@ -27,8 +27,8 @@ cmd_status() {
     done
 }
 
-# Read by the Discord bot. Includes stopped containers: "nserv stop" removes them, so one that is
-# still there but not running has crashed or was stopped by other means.
+# Read by the Discord bot and the web interface. Includes stopped containers: "nserv stop" removes
+# them, so one that is still there but not running has crashed or was stopped by other means.
 status_json() {
     local list game state busy=false separator=""
     if is_locked; then busy=true; fi
@@ -112,8 +112,12 @@ cmd_update() {
 }
 
 cmd_logs() {
-    resolve_game "${1:-}"
-    compose "$GAME" logs --follow --tail 100
+    local arg follow=--follow game=""
+    for arg in "$@"; do
+        if [[ "$arg" == --no-follow ]]; then follow=""; else game="$arg"; fi
+    done
+    resolve_game "$game"
+    compose "$GAME" logs ${follow:+"$follow"} --tail 100
 }
 
 cmd_backup() {

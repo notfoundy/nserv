@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Installs what nserv needs: tools, nserv command, nightly update and Discord bot.
+# Installs what nserv needs: tools, nserv command, nightly update, Discord bot and web interface.
 # Can be run again safely. See README.md.
 set -euo pipefail
 
@@ -12,8 +12,10 @@ source "$ROOT/lib/log.sh"
 source "$ROOT/lib/engine.sh"
 # shellcheck source=lib/systemd.sh
 source "$ROOT/lib/systemd.sh"
-# shellcheck source=lib/bot.sh
-source "$ROOT/lib/bot.sh"
+# shellcheck source=lib/service.sh
+source "$ROOT/lib/service.sh"
+# shellcheck source=lib/web.sh
+source "$ROOT/lib/web.sh"
 
 as_root() {
     if [[ "$(id -u)" -eq 0 ]]; then "$@"; else sudo "$@"; fi
@@ -94,29 +96,72 @@ install_updates() {
     info "The active game will be updated every night at 5:00."
 }
 
+# install_service <dir> <name> <question>: fails if the user does not want it. The function
+# configure_<dir> asks for the settings.
+install_service() {
+    local binary="$ROOT/$1/$2"
+    [[ -f "$UNIT_DIR/$2.service" ]] || confirm "$3" || return 1
+    service_download "$1" "$2"
+    "configure_$1"
+    write_unit "$2.service"
+    mv "$binary.new" "$binary"
+    systemctl --user --quiet enable "$2.service"
+    service_restart "$2" || die "$2 does not start. Fix $1/.env if needed, then run ./install.sh again."
+}
+
 install_bot() {
-    if [[ ! -f "$BOT_UNIT_FILE" ]] && ! confirm "Install the Discord bot (see bot/README.md)?"; then
-        return 0
-    fi
-    bot_download
-    configure_bot
-    write_unit "$BOT_UNIT"
-    mv "$BOT_DIR/saba-chan.new" "$BOT_DIR/saba-chan"
-    systemctl --user --quiet enable "$BOT_UNIT"
-    bot_restart || die "The bot does not start. Fix bot/.env if needed, then run ./install.sh again."
+    install_service bot saba-chan "Install the Discord bot (see bot/README.md)?" || return 0
     info "Saba-chan is running."
 }
 
 # Only asks for what is missing, so the configuration survives a new install.
 configure_bot() {
-    [[ -f "$BOT_DIR/.env" ]] || install -m 600 "$BOT_DIR/.env.example" "$BOT_DIR/.env"
-    ask_setting DISCORD_TOKEN "Bot token (hidden)" '^[A-Za-z0-9._-]+$' --silent
-    ask_setting CHANNEL_ID "Channel ID (one per Discord server, separated by commas)" '^[0-9]+(,[0-9]+)*$'
+    [[ -f "$ROOT/bot/.env" ]] || install -m 600 "$ROOT/bot/.env.example" "$ROOT/bot/.env"
+    ask_setting bot DISCORD_TOKEN "Bot token (hidden)" '^[A-Za-z0-9._-]+$' --silent
+    ask_setting bot CHANNEL_ID "Channel ID (one per Discord server, separated by commas)" '^[0-9]+(,[0-9]+)*$'
 }
 
+install_web() {
+    install_service web nserv-web "Install the web interface (see web/README.md)?" || return 0
+    if [[ -f "$ROOT/proxy/.env" ]] || configure_proxy; then
+        ask_setting proxy ACME_EMAIL "E-mail for Let's Encrypt, in case of a problem with the certificate" \
+            '^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$'
+        start_proxy
+        info "Web interface: https://$(sed -n 's/^DOMAIN=//p' "$ROOT/proxy/.env")"
+    else
+        info "Web interface: run \"ssh -L 8090:localhost:8090 $(id -un)@<VPS IP>\" on your computer, then open http://localhost:8090"
+    fi
+    info "The password is in web/.env."
+}
+
+configure_web() {
+    [[ ! -f "$ROOT/web/.env" ]] || return 0
+    local password
+    password="$(head -c 18 /dev/urandom | base64 | tr '+/' '-_')"
+    (umask 077 && echo "WEB_PASSWORD=$password" >"$ROOT/web/.env")
+}
+
+# Fails if there is no domain name.
+configure_proxy() {
+    local domain="" port
+    while true; do
+        read -r -p "Domain name for HTTPS access (empty: only through SSH): " domain || true
+        [[ -n "$domain" ]] || return 1
+        [[ ! "$domain" =~ ^([a-z0-9-]+\.)+[a-z]{2,}$ ]] || break
+        err "Invalid domain name."
+    done
+    for port in 80 443; do
+        ! (exec 3<>"/dev/tcp/127.0.0.1/$port") 2>/dev/null ||
+            die "The port $port is already used, probably by another web server. Stop it, then run ./install.sh again."
+    done
+    (umask 077 && echo "DOMAIN=$domain" >"$ROOT/proxy/.env.new")
+    mv "$ROOT/proxy/.env.new" "$ROOT/proxy/.env"
+}
+
+# ask_setting <dir> <name> <label> <pattern> [--silent]
 ask_setting() {
-    local name="$1" label="$2" pattern="$3" silent="${4:-}" value=""
-    ! grep -qE "^$name=.+" "$BOT_DIR/.env" || return 0
+    local file="$ROOT/$1/.env" name="$2" label="$3" pattern="$4" silent="${5:-}" value=""
+    ! grep -qE "^$name=.+" "$file" || return 0
     while true; do
         if [[ -n "$silent" ]]; then
             read -r -s -p "$label: " value || die "Installation cancelled."
@@ -127,10 +172,10 @@ ask_setting() {
         [[ ! "$value" =~ $pattern ]] || break
         err "Invalid value."
     done
-    if grep -q "^$name=" "$BOT_DIR/.env"; then
-        sed -i "s/^$name=.*/$name=$value/" "$BOT_DIR/.env"
+    if grep -q "^$name=" "$file"; then
+        sed -i "s/^$name=.*/$name=$value/" "$file"
     else
-        printf '%s=%s\n' "$name" "$value" >>"$BOT_DIR/.env"
+        printf '%s=%s\n' "$name" "$value" >>"$file"
     fi
 }
 
@@ -151,4 +196,5 @@ install_command
 enable_linger
 install_updates
 install_bot
+install_web
 info "Installation complete."

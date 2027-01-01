@@ -92,7 +92,7 @@ From `src/`, with Go 1.26:
 
 ```sh
 go test ./...
-../tests/bot_test.sh
+../tests/install_test.sh
 ```
 
 To publish a release, create a tag such as `v0.1.0` and push it. GitHub Actions runs the tests, then

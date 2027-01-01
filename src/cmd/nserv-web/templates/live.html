@@ -1,0 +1,47 @@
+{{define "home"}}{{template "head" ""}}
+<body>
+{{template "topbar"}}
+<main>
+<h1>Games</h1>
+{{template "live" .Live}}
+</main>
+</body>
+</html>{{end}}
+
+{{/* Refreshes itself, faster while an operation is running. */}}
+{{define "live"}}{{$page := ""}}{{with .Game}}{{$page = .Name}}{{end}}{{$running := and .Operation .Operation.Running}}
+<div id="live" hx-get="/live?game={{$page}}&running={{if $running}}true{{end}}" hx-trigger="every {{if .Notice}}15s{{else if $running}}2s{{else}}5s{{end}}" hx-target="this" hx-swap="outerHTML">
+{{template "notice" .Notice}}
+{{with .Error}}<p class="notice error" role="alert">{{.}}</p>{{end}}
+{{with .Operation}}<section class="operation{{if .Error}} failed{{end}}" aria-live="polite">
+<div class="row">
+<strong>{{.Label}}{{if .Running}}…{{end}}</strong>
+{{if .Running}}<span class="spinner" aria-hidden="true"></span>
+{{else if .Error}}<button class="quiet" hx-post="/dismiss?page={{$page}}">Dismiss</button>
+{{else}}<span class="muted">Done</span>{{end}}
+</div>
+{{with .Error}}<p>{{.}}</p>{{end}}
+{{with .Output}}{{if $running}}<pre>{{.}}</pre>{{else}}<details><summary>Details</summary><pre>{{.}}</pre></details>{{end}}{{end}}
+</section>{{else}}{{if .Busy}}<p class="notice" role="status">Another operation is running, started from Discord or SSH.</p>{{end}}{{end}}
+{{$live := .}}
+{{if .Game}}{{with .Game}}<div class="row status">
+{{template "phase" .}}
+{{template "actions" (actions $live . $page)}}
+</div>{{end}}
+{{else}}<ul class="games">
+{{range .Games}}<li{{if eq .Name $live.Active}} class="active"{{end}}>
+<a href="/games/{{.Name}}">{{title .Name}}</a>
+{{template "phase" .}}
+{{template "actions" (actions $live . $page)}}
+</li>
+{{else}}{{if not .Error}}<li>No game is installed.</li>{{end}}
+{{end}}</ul>{{end}}
+</div>{{end}}
+
+{{define "phase"}}<span class="phase {{.Phase | phase | class}}">{{phase .Phase}}</span>{{end}}
+
+{{define "actions"}}<div class="actions">
+{{if .IsActive}}<button hx-post="/update?page={{.Page}}" hx-confirm="Back up, update and restart {{title .Game}}? Players will be disconnected."{{if .Busy}} disabled{{end}}>Update and restart</button>
+<button hx-post="/stop?page={{.Page}}" hx-confirm="Stop {{title .Game}}? Players will be disconnected."{{if .Busy}} disabled{{end}}>Stop</button>
+{{else}}<button{{if and .Page (not .Active)}} class="primary"{{end}} hx-post="/games/{{.Game}}/switch?page={{.Page}}"{{if .Active}} hx-confirm="Stop {{title .Active}} and start {{title .Game}}? Players will be disconnected."{{end}}{{if .Busy}} disabled{{end}}>Start</button>{{end}}
+</div>{{end}}

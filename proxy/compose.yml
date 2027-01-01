@@ -1,0 +1,33 @@
+# HTTPS for the web interface. Started by ./install.sh if a domain name was given.
+services:
+  traefik:
+    image: docker.io/library/traefik:v3
+    restart: unless-stopped
+    # Reaches nserv-web on 127.0.0.1, which is never exposed directly.
+    network_mode: host
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      DOMAIN: ${DOMAIN:?must be set in proxy/.env}
+    command:
+      - --providers.file.filename=/etc/traefik/nserv.yml
+      - --entrypoints.web.address=:80
+      - --entrypoints.web.http.redirections.entrypoint.to=websecure
+      - --entrypoints.web.http.redirections.entrypoint.scheme=https
+      - --entrypoints.websecure.address=:443
+      # Uploads of saves and mods can take longer than the default of 60 s.
+      - --entrypoints.websecure.transport.respondingtimeouts.readtimeout=30m
+      - --certificatesresolvers.letsencrypt.acme.tlschallenge=true
+      - --certificatesresolvers.letsencrypt.acme.email=${ACME_EMAIL:?must be set in proxy/.env}
+      - --certificatesresolvers.letsencrypt.acme.storage=/letsencrypt/acme.json
+    volumes:
+      - ./nserv.yml:/etc/traefik/nserv.yml:ro,z
+      - letsencrypt:/letsencrypt
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
+
+volumes:
+  letsencrypt:

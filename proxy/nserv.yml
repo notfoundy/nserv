@@ -1,0 +1,14 @@
+# Route of the web interface. Traefik fills in the domain from proxy/.env.
+http:
+  routers:
+    nserv:
+      rule: Host(`{{ env "DOMAIN" }}`)
+      entryPoints: [websecure]
+      service: nserv
+      tls:
+        certResolver: letsencrypt
+  services:
+    nserv:
+      loadBalancer:
+        servers:
+          - url: http://127.0.0.1:8090

@@ -1,0 +1,16 @@
+# systemd user unit, installed by ./install.sh, which replaces @ROOT@.
+[Unit]
+Description=Web interface for nserv
+
+[Service]
+Type=notify
+WorkingDirectory=@ROOT@/web
+EnvironmentFile=@ROOT@/web/.env
+ExecStart="@ROOT@/web/nserv-web"
+Restart=always
+RestartSec=10
+# Restarting the interface must not kill a switch in progress.
+KillMode=process
+
+[Install]
+WantedBy=default.target

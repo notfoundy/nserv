@@ -7,4 +7,9 @@
 /bot/saba-chan.new
 /bot/saba-chan.old
 /bot/last-run.log
+/web/nserv-web
+/web/nserv-web.new
+/web/nserv-web.old
+/web/last-run.log
+/web/.upload-*
 /src/dist/

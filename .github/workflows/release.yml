@@ -32,12 +32,14 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir dist
-          for arch in amd64 arm64; do
-            GOOS=linux GOARCH="$arch" go build -trimpath \
-              -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" \
-              -o "dist/saba-chan-linux-$arch" ./cmd/saba-chan
+          for name in saba-chan nserv-web; do
+            for arch in amd64 arm64; do
+              GOOS=linux GOARCH="$arch" go build -trimpath \
+                -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" \
+                -o "dist/$name-linux-$arch" "./cmd/$name"
+            done
           done
-          cd dist && sha256sum saba-chan-linux-* > checksums.txt
+          cd dist && sha256sum -- *-linux-* > checksums.txt
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

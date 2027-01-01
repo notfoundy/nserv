@@ -19,8 +19,8 @@ vim games/<game>/.env
 ```
 
 Run `./install.sh` as the user who will run `nserv`, without `sudo`: it asks for your password when
-needed. It adds `nserv` to your `PATH`, sets up the nightly update and, if you want it, the Discord
-bot. It can be run again safely: the configuration is kept.
+needed. It adds `nserv` to your `PATH`, sets up the nightly update and, if you want them, the Discord
+bot and the web interface. It can be run again safely: the configuration is kept.
 
 Each game has its own README in `games/<game>/`, with its settings and the ports to open.
 
@@ -34,11 +34,12 @@ Each game has its own README in `games/<game>/`, with its settings and the ports
 | `./nserv switch <game>`            | Back up the active game, start another one  |
 | `./nserv stop`                     | Stop and back up the active game            |
 | `./nserv update`                   | Back up, update and restart the active game |
-| `./nserv logs [game]`              | Follow the logs                             |
+| `./nserv logs [game]`              | Follow the logs (`--no-follow`: only show)  |
 | `./nserv backup [game]`            | Back up without stopping                    |
 | `./nserv restore <game> <archive>` | Go back to a backup of the active save      |
 | `./nserv save ...`                 | Manage the saves, see below                 |
 | `./nserv bot update`               | Update the Discord bot, see below           |
+| `./nserv web update`               | Update the web interface, see below         |
 
 If a game crashes right after a `switch`, the previous one is restarted.
 
@@ -104,6 +105,10 @@ systemctl --user disable --now nserv-update.timer  # stop updating at night
 
 Saba-chan lets your friends check and switch games from Discord, and announces when a game is ready
 or crashes. It is optional: see [bot/README.md](bot/README.md).
+
+## Web interface
+
+Start games and manage their saves from a browser, over HTTPS or an SSH tunnel. It is optional: see [web/README.md](web/README.md).
 
 ## Adding a game
 

@@ -1,0 +1,21 @@
+# shellcheck shell=bash
+# The web interface, and Traefik in front of it if there is a domain name. See web/README.md.
+
+cmd_web() {
+    service_command web nserv-web "$@"
+    if [[ "$1" == update && -f "$ROOT/proxy/.env" ]]; then
+        detect_engine
+        info "Updating Traefik"
+        proxy pull --quiet || die "Pull failed, Traefik was left as is."
+        start_proxy
+    fi
+}
+
+proxy() {
+    engine compose --project-name nserv-proxy --file "$ROOT/proxy/compose.yml" "$@"
+}
+
+start_proxy() {
+    info "Starting Traefik"
+    proxy up --detach || die "Traefik does not start. Are the ports 80 and 443 free?"
+}

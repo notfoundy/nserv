@@ -1,0 +1,293 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"embed"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"html/template"
+	"io"
+	"io/fs"
+	"log/slog"
+	"net/http"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	"nserv/internal/nserv"
+)
+
+const (
+	// Every open page asks for the state every few seconds: this spares the container engine.
+	statusCache  = 2 * time.Second
+	readTimeout  = time.Minute
+	writeTimeout = 15 * time.Minute
+	outputLines  = 12
+	maxFormSize  = 1 << 20
+)
+
+//go:embed templates static
+var files embed.FS
+
+// Operation is the last long command started from the interface.
+type Operation struct {
+	Label    string
+	Running  bool
+	Error    string
+	Output   string
+	finished time.Time
+}
+
+type App struct {
+	nserv     *nserv.Client
+	auth      *Auth
+	uploadDir string
+	templates *template.Template
+	assets    string // hash of the static files, so that browsers never mix two versions
+
+	statusMu sync.Mutex
+	status   nserv.Snapshot
+	statusAt time.Time
+
+	operationMu sync.Mutex
+	operation   Operation
+}
+
+func NewApp(client *nserv.Client, auth *Auth, uploadDir string) (*App, error) {
+	app := &App{nserv: client, auth: auth, uploadDir: uploadDir}
+	hash := sha256.New()
+	err := fs.WalkDir(files, "static", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		content, err := files.ReadFile(path)
+		hash.Write(content)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	app.assets = hex.EncodeToString(hash.Sum(nil))[:12]
+	app.templates, err = template.New("").Funcs(template.FuncMap{
+		"assets": func() string { return app.assets },
+		"title":  title,
+		"phase":  phaseLabel,
+		"class":  func(label string) string { return strings.ToLower(strings.ReplaceAll(label, " ", "-")) },
+		"actions": func(live Live, game nserv.Game, page string) Actions {
+			return Actions{Game: game.Name, Active: live.Active, Busy: live.Busy, Page: page}
+		},
+	}).ParseFS(files, "templates/*.html")
+	return app, err
+}
+
+func title(name string) string {
+	if name == "" {
+		return ""
+	}
+	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+func phaseLabel(phase nserv.Phase) string {
+	switch phase {
+	case nserv.PhaseStarting:
+		return "Starting"
+	case nserv.PhaseReady:
+		return "Running"
+	case nserv.PhaseUnresponsive:
+		return "Not responding"
+	case nserv.PhaseCrashed:
+		return "Crashed"
+	}
+	return "Stopped"
+}
+
+func (a *App) Handler() http.Handler {
+	private := http.NewServeMux()
+	private.HandleFunc("GET /{$}", a.home)
+	private.HandleFunc("GET /live", a.live)
+	private.HandleFunc("POST /logout", a.logout)
+	private.HandleFunc("POST /stop", a.stop)
+	private.HandleFunc("POST /update", a.update)
+	private.HandleFunc("POST /dismiss", a.dismiss)
+	private.HandleFunc("GET /games/{game}", a.game)
+	private.HandleFunc("POST /games/{game}/switch", a.switchGame)
+	private.HandleFunc("GET /games/{game}/{tab}", a.game)
+	private.HandleFunc("POST /games/{game}/backup", a.backup)
+	private.HandleFunc("POST /games/{game}/saves/new", a.newSave)
+	private.HandleFunc("POST /games/{game}/saves/import", a.importSave)
+	private.HandleFunc("POST /games/{game}/saves/{save}/use", a.useSave)
+	private.HandleFunc("POST /games/{game}/saves/{save}/restore", a.restoreSave)
+	private.HandleFunc("POST /games/{game}/saves/{save}/delete", a.deleteSave)
+	private.HandleFunc("GET /games/{game}/saves/{save}/export", a.exportSave)
+
+	mux := http.NewServeMux()
+	static := http.FileServerFS(files)
+	mux.HandleFunc("GET /static/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("v") == a.assets {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
+		static.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("GET /login", a.loginPage)
+	mux.HandleFunc("POST /login", a.login)
+	mux.Handle("/", a.requireLogin(private))
+	return securityHeaders(http.NewCrossOriginProtection().Handler(mux))
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy",
+			"default-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'; object-src 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		h.Set("Cache-Control", "no-store")
+		if isHTTPS(r) {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (a *App) requireLogin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case a.auth.LoggedIn(r):
+			next.ServeHTTP(w, r)
+		case isHTMX(r):
+			w.Header().Set("HX-Redirect", "/login")
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+		}
+	})
+}
+
+func isHTMX(r *http.Request) bool { return r.Header.Get("HX-Request") == "true" }
+
+// render builds the page first: a failure never sends half of it.
+func (a *App) render(w http.ResponseWriter, code int, name string, data any) {
+	var page bytes.Buffer
+	if err := a.templates.ExecuteTemplate(&page, name, data); err != nil {
+		slog.Error("cannot render", "template", name, "error", err)
+		http.Error(w, "Internal error", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(code)
+	page.WriteTo(w)
+}
+
+func (a *App) snapshot(ctx context.Context) (nserv.Snapshot, error) {
+	a.statusMu.Lock()
+	defer a.statusMu.Unlock()
+	if time.Since(a.statusAt) < statusCache {
+		return a.status, nil
+	}
+	// The result is shared, so one visitor leaving must not cancel it.
+	snap, err := a.nserv.Status(context.WithoutCancel(ctx))
+	if err != nil {
+		slog.Error("cannot read the state", "error", err)
+		return snap, err
+	}
+	a.status, a.statusAt = snap, time.Now()
+	return snap, nil
+}
+
+func (a *App) forgetSnapshot() {
+	a.statusMu.Lock()
+	a.statusAt = time.Time{}
+	a.statusMu.Unlock()
+}
+
+// read runs a command that prints JSON.
+func (a *App) read(ctx context.Context, into any, args ...string) error {
+	ctx, cancel := context.WithTimeout(ctx, readTimeout)
+	defer cancel()
+	var out bytes.Buffer
+	if err := a.nserv.Run(ctx, nil, &out, args...); err != nil {
+		return err
+	}
+	return json.Unmarshal(out.Bytes(), into)
+}
+
+// write runs a command that changes something: it goes on even if the visitor leaves.
+func (a *App) write(ctx context.Context, stdin io.Reader, args ...string) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
+	defer cancel()
+	return a.nserv.Run(ctx, stdin, io.Discard, args...)
+}
+
+// start launches a long command, followed in the "live" part of the pages.
+func (a *App) start(label string, args ...string) error {
+	a.operationMu.Lock()
+	defer a.operationMu.Unlock()
+	err := a.nserv.Start(func(err error) {
+		a.forgetSnapshot()
+		a.operationMu.Lock()
+		defer a.operationMu.Unlock()
+		a.operation.Running = false
+		a.operation.finished = time.Now()
+		if err != nil {
+			slog.Error("operation failed", "operation", label, "error", err)
+			a.operation.Error = message(err)
+		}
+	}, args...)
+	if err != nil {
+		return err
+	}
+	a.operation = Operation{Label: label, Running: true}
+	a.forgetSnapshot()
+	return nil
+}
+
+func (a *App) lastOperation() (Operation, bool) {
+	a.operationMu.Lock()
+	defer a.operationMu.Unlock()
+	operation := a.operation
+	// A failure stays until the next operation.
+	if operation.Label == "" ||
+		(!operation.Running && operation.Error == "" && time.Since(operation.finished) > 20*time.Second) {
+		return Operation{}, false
+	}
+	if operation.Running || operation.Error != "" {
+		operation.Output = tail(a.nserv.LogPath, outputLines)
+	}
+	return operation, true
+}
+
+func tail(path string, count int) string {
+	content, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	lines := strings.Split(strings.TrimSpace(cleanOutput(string(content))), "\n")
+	return strings.Join(lines[max(0, len(lines)-count):], "\n")
+}
+
+// cleanOutput keeps the last state of the lines that a progress bar rewrites.
+func cleanOutput(s string) string {
+	lines := strings.Split(strings.ReplaceAll(nserv.StripANSI(s), "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		lines[i] = line[strings.LastIndex(line, "\r")+1:]
+	}
+	return strings.Join(lines, "\n")
+}
+
+// message is what the visitor sees.
+func message(err error) string {
+	var failure *nserv.OperationError
+	switch {
+	case errors.Is(err, nserv.ErrBusy):
+		return "Another operation is already running."
+	case errors.As(err, &failure) && len(failure.Messages) > 0:
+		return strings.Join(failure.Messages, " ")
+	}
+	slog.Error("unexpected error", "error", err)
+	return fmt.Sprintf("nserv failed: %v", err)
+}

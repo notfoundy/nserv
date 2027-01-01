@@ -1,0 +1,343 @@
+package main
+
+import (
+	"bytes"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"nserv/internal/nserv"
+)
+
+const testPassword = "correct horse battery"
+
+const fakeNserv = `#!/bin/sh
+cd "$(dirname "$0")"
+echo "$*" >>calls
+case "$*" in
+"status --json") echo '{"busy":false,"games":[
+	{"name":"palworld","state":"running","health":"healthy","restarts":0},
+	{"name":"windrose","state":"absent","health":"none","restarts":0}]}' ;;
+"save list"*) echo '{"games":[{"name":"palworld","saves":[
+	{"name":"main","active":true,"backups":[{"file":"20270101-050000.tar.gz","bytes":2048,"time":1798779600}]},
+	{"name":"old","active":false,"backups":[]}]}]}' ;;
+"save export palworld old") echo "✗ The save old of palworld is empty." >&2; exit 1 ;;
+"save export"*) echo archive ;;
+"save import"*) cat >import ;;
+"logs"*) echo "<script>alert(1)</script>" ;;
+"stop") echo "» Stopping"; echo "✗ Cannot stop palworld." >&2; exit 1 ;;
+"update") sleep 1 ;;
+esac
+`
+
+type site struct {
+	t      *testing.T
+	dir    string
+	server *httptest.Server
+	client *http.Client
+	app    *App
+}
+
+func newSite(t *testing.T) *site {
+	t.Helper()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "nserv")
+	if err := os.WriteFile(path, []byte(fakeNserv), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	app, err := NewApp(&nserv.Client{Path: path, LogPath: filepath.Join(dir, "log")}, NewAuth(testPassword), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(app.Handler())
+	t.Cleanup(server.Close)
+	// Starts a background command that may outlive a test otherwise.
+	t.Cleanup(func() { waitOperation(t, app) })
+	client := server.Client()
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &site{t, dir, server, client, app}
+}
+
+func waitOperation(t *testing.T, app *App) {
+	for range 100 {
+		app.operationMu.Lock()
+		running := app.operation.Running
+		app.operationMu.Unlock()
+		if !running {
+			return
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Error("the operation never ends")
+}
+
+// cookie is a valid session.
+func (s *site) cookie() *http.Cookie {
+	w := httptest.NewRecorder()
+	s.app.auth.Login(w, httptest.NewRequest("POST", "/login", nil), testPassword)
+	return w.Result().Cookies()[0]
+}
+
+func (s *site) do(method, path string, body io.Reader, header map[string]string) (*http.Response, string) {
+	s.t.Helper()
+	r, err := http.NewRequest(method, s.server.URL+path, body)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	r.AddCookie(s.cookie())
+	for name, value := range header {
+		r.Header.Set(name, value)
+	}
+	response, err := s.client.Do(r)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	defer response.Body.Close()
+	content, _ := io.ReadAll(response.Body)
+	return response, string(content)
+}
+
+func (s *site) post(path string, form url.Values) string {
+	s.t.Helper()
+	_, body := s.do("POST", path, strings.NewReader(form.Encode()),
+		map[string]string{"Content-Type": "application/x-www-form-urlencoded", "HX-Request": "true"})
+	return body
+}
+
+func (s *site) file(name string) string {
+	content, _ := os.ReadFile(filepath.Join(s.dir, name))
+	return string(content)
+}
+
+func (s *site) called(command string) bool {
+	return strings.Contains("\n"+s.file("calls"), "\n"+command+"\n")
+}
+
+func TestEverythingNeedsALogin(t *testing.T) {
+	s := newSite(t)
+	for _, target := range []string{"GET /", "GET /live", "GET /games/palworld/saves", "POST /stop",
+		"GET /games/palworld/saves/main/export", "POST /games/palworld/saves/import"} {
+		method, path, _ := strings.Cut(target, " ")
+		r, _ := http.NewRequest(method, s.server.URL+path, nil)
+		response, err := s.client.Do(r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		response.Body.Close()
+		if response.StatusCode != http.StatusSeeOther || response.Header.Get("Location") != "/login" {
+			t.Errorf("%s: got %s", target, response.Status)
+		}
+	}
+	if calls := s.file("calls"); calls != "" {
+		t.Errorf("nserv was called: %s", calls)
+	}
+}
+
+func TestSession(t *testing.T) {
+	auth := NewAuth(testPassword)
+	now := time.Now()
+	auth.now = func() time.Time { return now }
+	w := httptest.NewRecorder()
+	login := httptest.NewRequest("POST", "/login", nil)
+	login.Header.Set("X-Forwarded-Proto", "https")
+	if ok, _ := auth.Login(w, login, testPassword); !ok {
+		t.Fatal("the password should be accepted")
+	}
+	cookie := w.Result().Cookies()[0]
+	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
+		t.Errorf("unsafe cookie: %v", cookie)
+	}
+	loggedIn := func(a *Auth, value string) bool {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.AddCookie(&http.Cookie{Name: sessionCookie, Value: value})
+		return a.LoggedIn(r)
+	}
+	if !loggedIn(auth, cookie.Value) {
+		t.Error("the session should be valid")
+	}
+	if !loggedIn(NewAuth(testPassword), cookie.Value) {
+		t.Error("the session should survive a restart")
+	}
+	if loggedIn(NewAuth("another password"), cookie.Value) {
+		t.Error("a new password should end the sessions")
+	}
+	for _, forged := range []string{"", ".", "9" + cookie.Value, "99999999999."} {
+		if loggedIn(auth, forged) {
+			t.Errorf("accepted: %q", forged)
+		}
+	}
+	now = now.Add(sessionDuration + time.Second)
+	if loggedIn(auth, cookie.Value) {
+		t.Error("the session should expire")
+	}
+}
+
+func TestLoginAttempts(t *testing.T) {
+	auth := NewAuth(testPassword)
+	now := time.Now()
+	auth.now = func() time.Time { return now }
+	login := func(address, password string) bool {
+		r := httptest.NewRequest("POST", "/login", nil)
+		// The first address is made up by the client, the last one comes from Traefik.
+		r.Header.Set("X-Forwarded-For", now.String()+", "+address)
+		ok, _ := auth.Login(httptest.NewRecorder(), r, password)
+		return ok
+	}
+	for range maxFailures {
+		login("1.1.1.1", "wrong")
+	}
+	if login("1.1.1.1", testPassword) {
+		t.Error("the address should be blocked")
+	}
+	if !login("2.2.2.2", testPassword) {
+		t.Error("another address should not be blocked")
+	}
+	now = now.Add(failureWindow + time.Second)
+	if !login("1.1.1.1", testPassword) {
+		t.Error("the block should end")
+	}
+}
+
+func TestOtherSitesAreRefused(t *testing.T) {
+	s := newSite(t)
+	response, _ := s.do("POST", "/stop", nil, map[string]string{"Origin": "https://evil.example", "Sec-Fetch-Site": "cross-site"})
+	if response.StatusCode != http.StatusForbidden || s.called("stop") {
+		t.Errorf("got %s", response.Status)
+	}
+}
+
+func TestPages(t *testing.T) {
+	s := newSite(t)
+	for _, test := range []struct {
+		path string
+		code int
+		want []string
+	}{
+		{"/", 200, []string{"Palworld", "Running", "Stop Palworld and start Windrose?"}},
+		{"/games/palworld", 303, nil},
+		{"/games/palworld/saves", 200, []string{"In use", "1 backup<", "2 kB", "/games/palworld/saves/old/use"}},
+		{"/games/palworld/logs", 200, []string{"&lt;script&gt;"}},
+		{"/games/windrose/nothing", 404, nil},
+		{"/games/--help/saves", 404, nil},
+		{"/nothing", 404, nil},
+		{"/static/htmx.min.js", 200, nil},
+	} {
+		response, body := s.do("GET", test.path, nil, nil)
+		if response.StatusCode != test.code {
+			t.Errorf("%s: got %s", test.path, response.Status)
+		}
+		for _, want := range test.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: %q is missing from %s", test.path, want, body)
+			}
+		}
+	}
+}
+
+func TestOperations(t *testing.T) {
+	s := newSite(t)
+	if body := s.post("/update?page=palworld", nil); !strings.Contains(body, "Updating and restarting…") ||
+		!strings.Contains(body, "running=true") || !strings.Contains(body, "disabled") {
+		t.Errorf("got %s", body)
+	}
+	if body := s.post("/stop", nil); !strings.Contains(body, "already running") {
+		t.Errorf("got %s", body)
+	}
+	waitOperation(t, s.app)
+	if response, _ := s.do("GET", "/live?game=palworld&running=true", nil, nil); response.Header.Get("HX-Trigger") != "operation-done" {
+		t.Error("the end is not announced")
+	}
+	s.post("/stop", nil)
+	waitOperation(t, s.app)
+	if _, body := s.do("GET", "/live", nil, nil); !strings.Contains(body, "Cannot stop palworld.") {
+		t.Errorf("got %s", body)
+	}
+	if body := s.post("/dismiss", nil); strings.Contains(body, "Cannot stop") {
+		t.Errorf("got %s", body)
+	}
+}
+
+func TestSaves(t *testing.T) {
+	s := newSite(t)
+	for _, test := range []struct{ path, want string }{
+		{"/games/windrose/switch", "switch windrose"},
+		{"/games/palworld/saves/new?name=world2", "save new palworld world2"},
+		{"/games/palworld/saves/old/use", "save use palworld old"},
+		{"/games/palworld/saves/old/delete", "save delete palworld old --yes"},
+		{"/games/palworld/saves/main/restore?backup=20270101-050000.tar.gz", "restore palworld 20270101-050000.tar.gz --yes"},
+	} {
+		s.post(test.path, nil)
+		waitOperation(t, s.app)
+		if !s.called(test.want) {
+			t.Errorf("%s: %q was not called", test.path, test.want)
+		}
+	}
+	before := strings.Count(s.file("calls"), "\nrestore ")
+	s.post("/games/palworld/saves/old/restore?backup=20270101-050000.tar.gz", nil)
+	s.post("/games/palworld/saves/main/restore?backup=../../etc/passwd", nil)
+	s.post("/games/palworld/saves/new?name=--yes", nil)
+	if strings.Count(s.file("calls"), "\nrestore ") != before || strings.Contains(s.file("calls"), "new palworld --yes") {
+		t.Error("an unsafe argument was accepted")
+	}
+
+	response, body := s.do("GET", "/games/palworld/saves/main/export", nil, nil)
+	if body != "archive\n" || !strings.Contains(response.Header.Get("Content-Disposition"), "palworld-main-") {
+		t.Errorf("got %q, %v", body, response.Header)
+	}
+	response, body = s.do("GET", "/games/palworld/saves/old/export", nil, nil)
+	if response.StatusCode != http.StatusConflict || !strings.Contains(body, "is empty") {
+		t.Errorf("got %s %s", response.Status, body)
+	}
+}
+
+func upload(t *testing.T, name, filename, content string) (*bytes.Buffer, string) {
+	t.Helper()
+	var body bytes.Buffer
+	form := multipart.NewWriter(&body)
+	if name != "" {
+		form.WriteField("name", name)
+	}
+	part, err := form.CreateFormFile("file", filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+	io.WriteString(part, content)
+	form.Close()
+	return &body, form.FormDataContentType()
+}
+
+func TestUploads(t *testing.T) {
+	s := newSite(t)
+	send := func(path string, body io.Reader, kind string) string {
+		_, answer := s.do("POST", path, body, map[string]string{"Content-Type": kind, "HX-Request": "true"})
+		return answer
+	}
+	body, kind := upload(t, "friends", "save.tar.gz", "save content")
+	send("/games/palworld/saves/import", body, kind)
+	if !s.called("save import palworld friends") || s.file("import") != "save content" {
+		t.Errorf("wrong save: %q", s.file("import"))
+	}
+
+	os.Remove(filepath.Join(s.dir, "import"))
+	body, kind = upload(t, "cut", "cut.tar.gz", strings.Repeat("x", 10000))
+	body.Truncate(5000)
+	if answer := send("/games/palworld/saves/import", body, kind); !strings.Contains(answer, "could not be received") || s.file("import") != "" {
+		t.Errorf("a truncated file was accepted: %s", answer)
+	}
+	if left, _ := filepath.Glob(filepath.Join(s.dir, ".upload-*")); len(left) > 0 {
+		t.Errorf("temporary files left behind: %v", left)
+	}
+}
+
+func TestCleanOutput(t *testing.T) {
+	if got := cleanOutput("\x1b[1mPulling 1%\rPulling 99%\r\nDone"); got != "Pulling 99%\nDone" {
+		t.Errorf("got %q", got)
+	}
+}

@@ -18,8 +18,12 @@ source "$ROOT/lib/saves.sh"
 source "$ROOT/lib/commands.sh"
 # shellcheck source=lib/systemd.sh
 source "$ROOT/lib/systemd.sh"
+# shellcheck source=lib/service.sh
+source "$ROOT/lib/service.sh"
 # shellcheck source=lib/bot.sh
 source "$ROOT/lib/bot.sh"
+# shellcheck source=lib/web.sh
+source "$ROOT/lib/web.sh"
 
 usage() {
     cat <<'USAGE'
@@ -30,11 +34,12 @@ Usage: ./nserv <command>
   switch <game>              stop and back up the active game, start <game>
   stop                       stop and back up the active game
   update                     back up, update and restart the active game
-  logs [game]                follow the logs (default: active game)
+  logs [game] [--no-follow]  show the logs (default: active game)
   backup [game]              back up (default: active game)
   restore <game> <archive>   go back to a backup of the active save
   save <command>             manage the saves of a game, see ./nserv save
   bot update|status|logs     manage the Discord bot
+  web update|status|logs     manage the web interface
 USAGE
 }
 
@@ -47,6 +52,7 @@ main() {
             "cmd_$command" "$@"
             ;;
         bot) cmd_bot "$@" ;;
+        web) cmd_web "$@" ;;
         help | -h | --help) usage ;;
         *) usage >&2; exit 1 ;;
     esac
