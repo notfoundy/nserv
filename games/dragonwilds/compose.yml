@@ -1,0 +1,35 @@
+services:
+  dragonwilds:
+    # No official image: see README.md. This is the image version, not the game version.
+    image: docker.io/indifferentbroccoli/runescape-dragonwilds-server-docker:v1.0.3@sha256:7bb4aca4c6b635807a916e85d063cede8ae9b40fbff3b8b60fd7c3f556af4e5b
+    restart: unless-stopped
+    # The image gives the game up to 30 s to exit.
+    stop_grace_period: 1m
+    mem_limit: ${MEMORY_LIMIT:-8g}
+    security_opt:
+      - no-new-privileges:true
+    env_file: .env
+    environment:
+      OWNER_ID: ${OWNER_ID:?must be set in games/dragonwilds/.env}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?must be set in games/dragonwilds/.env}
+      WORLD_PASSWORD: ${WORLD_PASSWORD:?must be set in games/dragonwilds/.env}
+      DEFAULT_PORT: 7777
+      BEACON_PORT: 8888
+    ports:
+      - "7777:7777/udp"
+      - "8888:8888/udp"
+    volumes:
+      - ${GAME_DATA_DIR:?run through ./nserv}:/home/steam/server-files:z
+    healthcheck:
+      # The pattern is anchored so that pgrep does not match this very command.
+      test: ["CMD-SHELL", "pgrep -f '^[^ ]*RSDragonwildsServer-Linux-Shipping' >/dev/null"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      # The first start downloads the game.
+      start_period: 20m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

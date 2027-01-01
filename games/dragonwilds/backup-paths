@@ -1,0 +1,3 @@
+# Paths relative to data/dragonwilds/, one per line.
+# Worlds and configuration. The rest is excluded: Steam can always download it again.
+RSDragonwilds/Saved
