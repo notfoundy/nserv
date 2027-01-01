@@ -215,7 +215,7 @@ restore_previous() {
 
 save_export() {
     [[ $# -ge 1 && $# -le 3 ]] || die "Usage: ./nserv save export <game> [save] [backup]"
-    local game="$1" save archive
+    local game="$1" save archive code=0
     require_game "$game"
     [[ ! -t 1 ]] || die "Redirect the output to a file: ./nserv save export $* > $game.tar.gz"
     lock
@@ -229,9 +229,19 @@ save_export() {
         [[ "$3" != */* ]] || die "Invalid backup name: $3"
         archive="$ROOT/backups/$game/$save/$3"
     elif [[ "$save" == "$SAVE" ]]; then
-        backup_game "$game" || exit 1
-        prune_backups "$game"
-        archive="$BACKUP_ARCHIVE"
+        # Not a backup, which could push another one out of the rotation.
+        mkdir -p "$ROOT/backups/$game" "$ROOT/data/$game"
+        chmod 700 "$ROOT/backups/$game"
+        archive="$(mktemp "$ROOT/backups/$game/.export.XXXXXX")"
+        # Deleted while open: nothing is left behind, even if the export is killed.
+        exec 7>"$archive" 8<"$archive"
+        rm "$archive"
+        archive_save "$game" >&7 || code=$?
+        [[ $code -ne 3 ]] || die "The save $save of $game is empty."
+        [[ $code -eq 0 ]] || die "Export failed."
+        exec 7>&- 9>&-
+        clean_archive <&8 || die "Export failed."
+        return
     else
         archive="$(latest_backup "$game" "$save")"
     fi

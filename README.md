@@ -66,6 +66,8 @@ the characters on each player's PC instead: see the README of the game.
 If the game is running, `use` and `new` restart it. If it does not start with the other save, the
 previous one is put back.
 
+An export adds no backup and deletes none.
+
 To download and upload saves, run this on your PC, with the path of `nserv` on the VPS:
 
 ```sh

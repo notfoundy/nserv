@@ -31,6 +31,17 @@ load_backup_paths() {
     done
 }
 
+# archive_save <game>: writes an archive of the active save to stdout. Fails with the code 3 if there is
+# nothing to archive (game never started). Needs load_backup_paths.
+archive_save() {
+    # shellcheck disable=SC2016
+    helper "$1" ro '
+        for path; do shift; [ ! -e "$path" ] || set -- "$@" "$path"; done
+        [ $# -gt 0 ] || exit 3
+        tar -czf - "$@"
+    ' "${BACKUP_PATHS[@]}" </dev/null
+}
+
 # Backs up the active save. Sets BACKUP_ARCHIVE, empty if there was nothing to back up.
 backup_game() {
     local game="$1" prefix="${2:-}" dir archive code=0
@@ -42,13 +53,7 @@ backup_game() {
     mkdir -p "$dir" "$ROOT/data/$game"
     chmod 700 "$ROOT/backups/$game" "$dir"
 
-    # Code 3: nothing to back up (game never started).
-    # shellcheck disable=SC2016
-    helper "$game" ro '
-        for path; do shift; [ ! -e "$path" ] || set -- "$@" "$path"; done
-        [ $# -gt 0 ] || exit 3
-        tar -czf - "$@"
-    ' "${BACKUP_PATHS[@]}" </dev/null >"$archive.part" || code=$?
+    archive_save "$game" >"$archive.part" || code=$?
 
     if [[ $code -eq 3 ]]; then
         rm -f "$archive.part"

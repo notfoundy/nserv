@@ -131,8 +131,13 @@ active_is main
 
 # Export and import.
 write_world main-2
+backups="$(cd "$BACKUPS" && find . | sort)"
 nserv save export demo || fail "export"
 cp "$TMP/out" "$TMP/main.tar.gz"
+touch "$STATE/run-fails"
+refused save export demo
+rm "$STATE/run-fails"
+[[ "$(cd "$BACKUPS" && find . | sort)" == "$backups" ]] || fail "an export changed the backups"
 nserv save import demo copy <"$TMP/main.tar.gz" || fail "import from stdin"
 nserv save import demo copy2 "$TMP/main.tar.gz" || fail "import from a file"
 refused save import demo copy "$TMP/main.tar.gz"
