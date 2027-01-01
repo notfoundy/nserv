@@ -1,0 +1,46 @@
+services:
+  vrising:
+    # No official image: see README.md. This is the image version, not the game version.
+    image: docker.io/trueosiris/vrising:2026-04-23-1036@sha256:9356f98ad56139cccf4cfc7a62331d02e4216e8156d990792f5050252405bc7d
+    restart: unless-stopped
+    # start.sh gives the game up to 90 s to exit.
+    stop_grace_period: 2m
+    mem_limit: ${MEMORY_LIMIT:-8g}
+    security_opt:
+      - no-new-privileges:true
+    # start.sh fixes the owner of the files, then runs the game as PUID:PGID.
+    user: "0:0"
+    entrypoint: ["bash", "/start.sh"]
+    # The server reads the VR_* variables itself: they replace the values of ServerHostSettings.json.
+    env_file: .env
+    environment:
+      VR_PASSWORD: ${VR_PASSWORD:?must be set in games/vrising/.env}
+      # Always the same, so that the server loads the world of the active save.
+      VR_SAVE_NAME: world
+      VR_SAVE_INTERVAL: 120
+      VR_GAME_PORT: 9876
+      VR_QUERY_PORT: 9877
+      VR_LIST_ON_STEAM: "false"
+      VR_LIST_ON_EOS: "false"
+      VR_RCON_ENABLED: "false"
+    ports:
+      - "9876:9876/udp"
+      - "9877:9877/udp"
+    # The image declares these two folders as volumes: mounting their parent would not be enough.
+    volumes:
+      - ./start.sh:/start.sh:ro,z
+      - ${GAME_DATA_DIR:?run through ./nserv}/server:/mnt/vrising/server:z
+      - ${GAME_DATA_DIR:?run through ./nserv}/persistentdata:/mnt/vrising/persistentdata:z
+    healthcheck:
+      # 2694 is port 9876 in hexadecimal: this needs no network tool in the image.
+      test: ["CMD-SHELL", "cat /proc/net/udp* | grep -q ':2694 '"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      # The first start downloads the game.
+      start_period: 20m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"

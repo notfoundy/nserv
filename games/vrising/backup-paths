@@ -1,0 +1,3 @@
+# Paths relative to data/vrising/, one per line.
+# Only the worlds: the configuration stays in place, and Steam can download the rest again.
+persistentdata/Saves

@@ -253,6 +253,17 @@ import_gives windrose "./SaveProfiles/Default/RocksDB/1.0/Worlds/ABC/WorldDescri
 ./SaveProfiles/Default/RocksDB/1.0/Worlds/ABC/data"
 zip_files ABC/WorldDescription.json
 refused save import windrose bad "$TMP/save.zip"
+world=$'./persistentdata/Saves/v4/world/AutoSave_1.save.gz\n./persistentdata/Saves/v4/world/SessionId.json'
+zip_files v4/0a1b-2c3d/{AutoSave_1.save.gz,ServerHostSettings.json,SessionId.json}
+import_gives vrising "$world"
+zip_files AutoSave_1.save.gz SessionId.json
+import_gives vrising "$world"
+zip_files persistentdata/Saves/v4/world/{AutoSave_1.save.gz,ServerHostSettings.json,SessionId.json}
+import_gives vrising "$world"
+zip_files Saves/v3/friends/AutoSave_1.save.gz
+import_gives vrising ./persistentdata/Saves/v3/world/AutoSave_1.save.gz
+zip_files v4/{one,two}/AutoSave_1.save.gz
+refused save import vrising bad "$TMP/save.zip"
 if compgen -G "$APP/backups/*/bad" >/dev/null; then fail "a refused import added a save"; fi
 for game in "$REPO"/games/*/; do rm -r "$APP/games/$(basename "$game")"; done
 
