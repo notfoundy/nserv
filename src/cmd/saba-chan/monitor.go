@@ -1,32 +1,6 @@
 package main
 
-type Phase int
-
-const (
-	PhaseStopped Phase = iota
-	PhaseStarting
-	PhaseReady
-	PhaseUnresponsive
-	PhaseCrashed
-)
-
-func phaseOf(g Game) Phase {
-	switch g.State {
-	case "absent", "created", "removing", "stopping":
-		return PhaseStopped
-	case "running":
-		switch g.Health {
-		case "starting":
-			return PhaseStarting
-		case "unhealthy":
-			return PhaseUnresponsive
-		}
-		return PhaseReady
-	case "paused":
-		return PhaseUnresponsive
-	}
-	return PhaseCrashed
-}
+import "nserv/internal/nserv"
 
 type EventKind int
 
@@ -49,7 +23,7 @@ type Event struct {
 const stableObservations = 4
 
 type tracked struct {
-	phase    Phase
+	phase    nserv.Phase
 	restarts int
 	troubled bool
 	stable   int
@@ -60,7 +34,7 @@ type Monitor struct {
 	games map[string]tracked
 }
 
-func (m *Monitor) Observe(snap Snapshot) []Event {
+func (m *Monitor) Observe(snap nserv.Snapshot) []Event {
 	// The states seen in the middle of a switch are meaningless; compare once it is over.
 	if snap.Busy {
 		return nil
@@ -72,39 +46,39 @@ func (m *Monitor) Observe(snap Snapshot) []Event {
 
 	for _, g := range snap.Games {
 		prev, known := m.games[g.Name]
-		cur := tracked{phase: phaseOf(g), restarts: g.Restarts, troubled: prev.troubled}
+		cur := tracked{phase: g.Phase(), restarts: g.Restarts, troubled: prev.troubled}
 		// The engine may have restarted a crashed game between two observations.
-		if known && cur.phase != PhaseStopped && g.Restarts > prev.restarts {
-			cur.phase = PhaseCrashed
+		if known && cur.phase != nserv.PhaseStopped && g.Restarts > prev.restarts {
+			cur.phase = nserv.PhaseCrashed
 		}
-		if prev.phase == PhaseStopped && cur.phase != PhaseStopped {
+		if prev.phase == nserv.PhaseStopped && cur.phase != nserv.PhaseStopped {
 			started = true
 		}
 
 		switch cur.phase {
-		case PhaseStopped:
-			if prev.phase != PhaseStopped {
+		case nserv.PhaseStopped:
+			if prev.phase != nserv.PhaseStopped {
 				stopped = append(stopped, Event{EventStopped, g.Name})
 			}
 			cur.troubled = false
-		case PhaseStarting:
-			if prev.phase == PhaseStopped {
+		case nserv.PhaseStarting:
+			if prev.phase == nserv.PhaseStopped {
 				events = append(events, Event{EventStarting, g.Name})
 			}
-		case PhaseReady:
+		case nserv.PhaseReady:
 			if cur.troubled {
 				cur.stable = prev.stable + 1
 				if cur.stable >= stableObservations {
 					events = append(events, Event{EventRecovered, g.Name})
 					cur.troubled = false
 				}
-			} else if prev.phase != PhaseReady {
+			} else if prev.phase != nserv.PhaseReady {
 				events = append(events, Event{EventReady, g.Name})
 			}
-		case PhaseUnresponsive, PhaseCrashed:
+		case nserv.PhaseUnresponsive, nserv.PhaseCrashed:
 			if !cur.troubled {
 				kind := EventCrashed
-				if cur.phase == PhaseUnresponsive {
+				if cur.phase == nserv.PhaseUnresponsive {
 					kind = EventUnresponsive
 				}
 				events = append(events, Event{kind, g.Name})

@@ -13,10 +13,12 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+
+	"nserv/internal/nserv"
 )
 
 // fakeNserv records its arguments in calls, then runs body.
-func fakeNserv(t *testing.T, body string) (*Nserv, string) {
+func fakeNserv(t *testing.T, body string) (*nserv.Client, string) {
 	t.Helper()
 	dir := t.TempDir()
 	calls := filepath.Join(dir, "calls")
@@ -25,7 +27,7 @@ func fakeNserv(t *testing.T, body string) (*Nserv, string) {
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return &Nserv{Path: path, LogPath: filepath.Join(dir, "log")}, calls
+	return &nserv.Client{Path: path, LogPath: filepath.Join(dir, "log")}, calls
 }
 
 type transport chan string
@@ -43,7 +45,7 @@ func (c transport) RoundTrip(r *http.Request) (*http.Response, error) {
 const home = "10" // server ID
 
 // testBot returns a bot whose messages go to the channel instead of Discord.
-func testBot(t *testing.T, cfg Config, nserv *Nserv) (*Bot, transport) {
+func testBot(t *testing.T, cfg Config, client *nserv.Client) (*Bot, transport) {
 	t.Helper()
 	session, err := discordgo.New("Bot test")
 	if err != nil {
@@ -55,7 +57,7 @@ func testBot(t *testing.T, cfg Config, nserv *Nserv) (*Bot, transport) {
 	if cfg.Channels == nil {
 		cfg.Channels = map[string]string{home: "1"}
 	}
-	bot := NewBot(cfg, nserv, session, speaker(t, "en"))
+	bot := NewBot(cfg, client, session, speaker(t, "en"))
 	bot.chatter.intn = func(int) int { return 1 } // no remarks
 	bot.last = snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
 	return bot, sent
@@ -161,7 +163,7 @@ func TestPlan(t *testing.T) {
 	running := snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
 	tests := []struct {
 		name, action, game string
-		snap               Snapshot
+		snap               nserv.Snapshot
 		target, refusal    string
 	}{
 		{"switch", "switch", "b", running, "b", ""},
@@ -169,7 +171,7 @@ func TestPlan(t *testing.T) {
 		{"unknown", "switch", "zzz", running, "zzz", "refuse.unknown_game"},
 		{"stop", "stop", "", running, "a", ""},
 		{"nothing to update", "update", "", snap(game("a", "absent", "none", 0)), "", "refuse.no_active"},
-		{"busy", "stop", "", Snapshot{Busy: true, Games: running.Games}, "", "refuse.busy"},
+		{"busy", "stop", "", nserv.Snapshot{Busy: true, Games: running.Games}, "", "refuse.busy"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -182,7 +184,7 @@ func TestPlan(t *testing.T) {
 
 func TestFailureTextFitsInAMessage(t *testing.T) {
 	bot, _ := testBot(t, Config{}, nil)
-	text := bot.failureText("switch", "a", &OperationError{Messages: []string{strings.Repeat("é`", 3000)}, Err: errors.New("x")})
+	text := bot.failureText("switch", "a", &nserv.OperationError{Messages: []string{strings.Repeat("é`", 3000)}, Err: errors.New("x")})
 	if len([]rune(text)) > 2000 || strings.Count(text, "```") != 2 {
 		t.Errorf("bad message of %d characters", len([]rune(text)))
 	}
@@ -196,7 +198,7 @@ func TestObserveRemarks(t *testing.T) {
 	bot.now = func() time.Time { return now }
 	running, absent := snap(game("a", "running", "healthy", 0)), snap(game("a", "absent", "none", 0))
 	crashed := snap(game("a", "exited", "none", 0))
-	step := func(s Snapshot, wait time.Duration, want ...string) {
+	step := func(s nserv.Snapshot, wait time.Duration, want ...string) {
 		t.Helper()
 		now = now.Add(wait)
 		bot.observe(s)

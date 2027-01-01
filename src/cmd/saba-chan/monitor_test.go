@@ -1,0 +1,64 @@
+package main
+
+import (
+	"slices"
+	"testing"
+
+	"nserv/internal/nserv"
+)
+
+func snap(games ...nserv.Game) nserv.Snapshot { return nserv.Snapshot{Games: games} }
+
+func game(name, state, health string, restarts int) nserv.Game {
+	return nserv.Game{Name: name, State: state, Health: health, Restarts: restarts}
+}
+
+func TestObserve(t *testing.T) {
+	absent := game("a", "absent", "none", 0)
+	starting := game("a", "running", "starting", 0)
+	ready := game("a", "running", "healthy", 0)
+	restarted := func(n int) nserv.Game { return game("a", "running", "healthy", n) }
+	bAbsent := game("b", "absent", "none", 0)
+	bStarting := game("b", "running", "starting", 0)
+
+	tests := []struct {
+		name  string
+		snaps []nserv.Snapshot
+		want  []Event
+	}{
+		{"first snapshot is silent", []nserv.Snapshot{snap(ready)}, nil},
+		{"start", []nserv.Snapshot{snap(absent), snap(starting), snap(starting), snap(ready), snap(ready)},
+			[]Event{{EventStarting, "a"}, {EventReady, "a"}}},
+		{"no healthcheck", []nserv.Snapshot{snap(absent), snap(game("a", "running", "none", 0))},
+			[]Event{{EventReady, "a"}}},
+		{"stop", []nserv.Snapshot{snap(ready), snap(absent)}, []Event{{EventStopped, "a"}}},
+		{"switch only announces the new game", []nserv.Snapshot{snap(ready, bAbsent), snap(absent, bStarting)},
+			[]Event{{EventStarting, "b"}}},
+		{"busy is ignored", []nserv.Snapshot{snap(ready),
+			{Busy: true, Games: []nserv.Game{game("a", "exited", "none", 0)}}, snap(ready)}, nil},
+		{"restart after an update", []nserv.Snapshot{snap(ready), snap(starting), snap(ready)},
+			[]Event{{EventReady, "a"}}},
+		{"crash", []nserv.Snapshot{snap(ready), snap(game("a", "exited", "none", 0))},
+			[]Event{{EventCrashed, "a"}}},
+		{"unresponsive", []nserv.Snapshot{snap(ready), snap(game("a", "running", "unhealthy", 0))},
+			[]Event{{EventUnresponsive, "a"}}},
+		{"crash loop is announced once", []nserv.Snapshot{snap(ready), snap(restarted(1)), snap(restarted(1)),
+			snap(restarted(2)), snap(game("a", "restarting", "none", 3)), snap(restarted(3)), snap(restarted(4))},
+			[]Event{{EventCrashed, "a"}}},
+		{"recovery", []nserv.Snapshot{snap(ready), snap(restarted(1)), snap(restarted(1)), snap(restarted(1)),
+			snap(restarted(1)), snap(restarted(1)), snap(restarted(1))},
+			[]Event{{EventCrashed, "a"}, {EventRecovered, "a"}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var m Monitor
+			var got []Event
+			for _, s := range tt.snaps {
+				got = append(got, m.Observe(s)...)
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

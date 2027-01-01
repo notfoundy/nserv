@@ -1,4 +1,4 @@
-module saba-chan
+module nserv
 
 go 1.26.0
 

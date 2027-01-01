@@ -1,4 +1,5 @@
-package main
+// Package nserv drives the nserv command.
+package nserv
 
 import (
 	"context"
@@ -48,21 +49,21 @@ func (s Snapshot) Active() (Game, bool) {
 		if g.State == "running" {
 			return g, true
 		}
-		if !found && phaseOf(g) != PhaseStopped {
+		if !found && g.Phase() != PhaseStopped {
 			active, found = g, true
 		}
 	}
 	return active, found
 }
 
-// Nserv runs the nserv command, one operation at a time.
-type Nserv struct {
+// Client runs the nserv command, one operation at a time.
+type Client struct {
 	Path    string
 	LogPath string
 	running sync.Mutex
 }
 
-func (n *Nserv) Status(ctx context.Context) (Snapshot, error) {
+func (n *Client) Status(ctx context.Context) (Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	var snap Snapshot
@@ -91,11 +92,11 @@ func (e *OperationError) Error() string {
 }
 
 // Start launches an operation and calls done with its result. It returns ErrBusy if one is running.
-func (n *Nserv) Start(done func(error), args ...string) error {
+func (n *Client) Start(done func(error), args ...string) error {
 	if !n.running.TryLock() {
 		return ErrBusy
 	}
-	// A file rather than a pipe, and its own session: nserv must survive a restart of the bot.
+	// A file rather than a pipe, and its own session: nserv must survive a restart of the caller.
 	log, err := os.OpenFile(n.LogPath, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		n.running.Unlock()

@@ -81,14 +81,14 @@ commands stay visible there but no longer answer.
 
 ## Development
 
-Everything the bot says is in `locales/`, one file per language, read with
+The code is in `src/cmd/saba-chan/`. Everything the bot says is in its `locales/` folder, one file per language, read with
 [go-i18n](https://github.com/nicksnyder/go-i18n). Numbered keys (`event.ready.1`, `event.ready.2`)
 are variants, picked at random. `chatter.go` decides when the `chatter.*` remarks apply.
 
 To add a language, add `locales/active.<language>.toml` with the same keys as `active.en.toml`:
 there is nothing to change in the code, and the tests report anything missing.
 
-From `bot/`, with Go 1.26:
+From `src/`, with Go 1.26:
 
 ```sh
 go test ./...

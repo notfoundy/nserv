@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/bwmarrin/discordgo"
+
+	"nserv/internal/nserv"
 )
 
 const (
@@ -22,7 +24,7 @@ const (
 
 type Bot struct {
 	cfg     Config
-	nserv   *Nserv
+	nserv   *nserv.Client
 	session *discordgo.Session
 	monitor Monitor
 	speaker *Speaker
@@ -35,16 +37,16 @@ type Bot struct {
 	lastActive time.Time
 
 	mu           sync.Mutex
-	last         Snapshot
+	last         nserv.Snapshot
 	lastUse      time.Time
 	lastUseGuild string
 	uses         map[string][]time.Time // by user ID
 }
 
-func NewBot(cfg Config, nserv *Nserv, session *discordgo.Session, speaker *Speaker) *Bot {
+func NewBot(cfg Config, client *nserv.Client, session *discordgo.Session, speaker *Speaker) *Bot {
 	return &Bot{
 		cfg:     cfg,
-		nserv:   nserv,
+		nserv:   client,
 		session: session,
 		speaker: speaker,
 		chatter: NewChatter(speaker),
@@ -64,12 +66,12 @@ var eventKeys = map[EventKind]string{
 	EventRecovered:    "event.recovered",
 }
 
-var phaseKeys = map[Phase]string{
-	PhaseStopped:      "phase.stopped",
-	PhaseStarting:     "phase.starting",
-	PhaseReady:        "phase.ready",
-	PhaseUnresponsive: "phase.unresponsive",
-	PhaseCrashed:      "phase.crashed",
+var phaseKeys = map[nserv.Phase]string{
+	nserv.PhaseStopped:      "phase.stopped",
+	nserv.PhaseStarting:     "phase.starting",
+	nserv.PhaseReady:        "phase.ready",
+	nserv.PhaseUnresponsive: "phase.unresponsive",
+	nserv.PhaseCrashed:      "phase.crashed",
 }
 
 // commands returns the slash commands. Discord shows each person the descriptions in their own
@@ -137,7 +139,7 @@ func (b *Bot) Watch(ctx context.Context) {
 }
 
 // observe announces what changed since the last snapshot.
-func (b *Bot) observe(snap Snapshot) {
+func (b *Bot) observe(snap nserv.Snapshot) {
 	now := b.now()
 	active, hasActive := snap.Active()
 	var away time.Duration
@@ -187,7 +189,7 @@ func (b *Bot) used(guildID, userID string) int {
 	return len(b.uses[userID])
 }
 
-func (b *Bot) status(ctx context.Context) (Snapshot, error) {
+func (b *Bot) status(ctx context.Context) (nserv.Snapshot, error) {
 	snap, err := b.nserv.Status(ctx)
 	if err == nil {
 		b.mu.Lock()
@@ -286,7 +288,7 @@ func (b *Bot) command(i *discordgo.InteractionCreate) {
 
 // plan checks an action against the current state: it returns the game concerned and, if the action
 // makes no sense, the key of the refusal.
-func plan(snap Snapshot, action, game string) (target, refusal string) {
+func plan(snap nserv.Snapshot, action, game string) (target, refusal string) {
 	if snap.Busy {
 		return game, "refuse.busy"
 	}
@@ -308,13 +310,13 @@ func plan(snap Snapshot, action, game string) (target, refusal string) {
 	return active.Name, ""
 }
 
-func (b *Bot) statusText(snap Snapshot) string {
+func (b *Bot) statusText(snap nserv.Snapshot) string {
 	if len(snap.Games) == 0 {
 		return b.speaker.Say("status.empty", nil)
 	}
 	lines := []string{b.speaker.Say("status.intro", nil)}
 	for _, g := range snap.Games {
-		lines = append(lines, fmt.Sprintf("- **%s**: %s", g.Name, b.speaker.Say(phaseKeys[phaseOf(g)], nil)))
+		lines = append(lines, fmt.Sprintf("- **%s**: %s", g.Name, b.speaker.Say(phaseKeys[g.Phase()], nil)))
 	}
 	if snap.Busy {
 		lines = append(lines, b.speaker.Say("status.busy", nil))
@@ -380,7 +382,7 @@ func (b *Bot) launch(guildID string, member *discordgo.Member, action, game stri
 		<-announced
 		b.finished(action, game, err)
 	}, args...)
-	if errors.Is(err, ErrBusy) {
+	if errors.Is(err, nserv.ErrBusy) {
 		return "refuse.busy"
 	}
 	if err != nil {
@@ -417,7 +419,7 @@ func (b *Bot) finished(action, game string, err error) {
 
 func (b *Bot) failureText(action, game string, err error) string {
 	text := b.speaker.Say("failed."+action, Params{"Game": game})
-	var failure *OperationError
+	var failure *nserv.OperationError
 	if !errors.As(err, &failure) || len(failure.Messages) == 0 {
 		return text
 	}

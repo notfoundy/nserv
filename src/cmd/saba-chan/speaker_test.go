@@ -10,6 +10,8 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/bwmarrin/discordgo"
+
+	"nserv/internal/nserv"
 )
 
 func speaker(t *testing.T, lang string) *Speaker {
@@ -62,7 +64,7 @@ func TestEveryUsedKeyExists(t *testing.T) {
 	for kind := EventStarting; kind <= EventRecovered; kind++ {
 		keys = append(keys, eventKeys[kind])
 	}
-	for phase := PhaseStopped; phase <= PhaseCrashed; phase++ {
+	for phase := nserv.PhaseStopped; phase <= nserv.PhaseCrashed; phase++ {
 		keys = append(keys, phaseKeys[phase])
 	}
 	for name := range contexts {

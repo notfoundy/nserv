@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -18,6 +17,9 @@ import (
 	_ "time/tzdata" // the VPS may not have the time zones
 
 	"github.com/bwmarrin/discordgo"
+
+	"nserv/internal/nserv"
+	"nserv/internal/systemd"
 )
 
 // Set at build time by the release workflow.
@@ -93,23 +95,6 @@ func registerCommands(channels map[string]string, register func(guildID string) 
 	return nil
 }
 
-// notifyReady tells systemd that the bot works, so that "systemctl restart" fails if it doesn't.
-func notifyReady() error {
-	socket := os.Getenv("NOTIFY_SOCKET")
-	if socket == "" {
-		return nil
-	}
-	// Podman, started by nserv, would otherwise use it too.
-	os.Unsetenv("NOTIFY_SOCKET")
-	conn, err := net.Dial("unixgram", socket)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
-	_, err = conn.Write([]byte("READY=1"))
-	return err
-}
-
 func run() error {
 	cfg, err := loadConfig()
 	if err != nil {
@@ -125,11 +110,11 @@ func run() error {
 		return err
 	}
 	dir := filepath.Dir(executable)
-	nserv := &Nserv{
+	client := &nserv.Client{
 		Path:    filepath.Join(dir, "..", "nserv"),
 		LogPath: filepath.Join(dir, "last-run.log"),
 	}
-	if _, err := os.Stat(nserv.Path); err != nil {
+	if _, err := os.Stat(client.Path); err != nil {
 		return fmt.Errorf("the bot must stay in the bot/ folder of nserv: %w", err)
 	}
 
@@ -149,7 +134,7 @@ func run() error {
 	}
 
 	session.Identify.Intents = discordgo.IntentsGuilds
-	bot := NewBot(cfg, nserv, session, speaker)
+	bot := NewBot(cfg, client, session, speaker)
 	session.AddHandler(bot.HandleInteraction)
 	if err := session.Open(); err != nil {
 		return fmt.Errorf("cannot connect to Discord: %w", err)
@@ -163,7 +148,7 @@ func run() error {
 		return err
 	}
 	slog.Info("connected", "servers", len(cfg.Channels), "user", session.State.User.Username, "version", version)
-	if err := notifyReady(); err != nil {
+	if err := systemd.NotifyReady(); err != nil {
 		slog.Error("cannot notify systemd", "error", err)
 	}
 
