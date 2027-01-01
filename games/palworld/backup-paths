@@ -1,0 +1,4 @@
+# Paths relative to data/palworld/, one per line.
+SaveGames
+# Holds the settings and the ID of the world to load.
+Config

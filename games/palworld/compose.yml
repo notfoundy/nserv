@@ -1,0 +1,36 @@
+services:
+  palworld:
+    # Official image. It contains the game: see "Updating" in README.md.
+    image: ghcr.io/pocketpairjp/palserver:v1.1.1.106792@sha256:36807cea2b0e4a045b6ca2f98396e0af63aaf309f7eede325f078899bcda63ec
+    restart: unless-stopped
+    # start.sh saves the world, then waits for the game to exit.
+    stop_grace_period: 2m
+    mem_limit: ${MEMORY_LIMIT:-16g}
+    security_opt:
+      - no-new-privileges:true
+    # start.sh fixes the owner of the saves, then runs the game as the image's own user.
+    user: "0:0"
+    entrypoint: ["bash", "/start.sh"]
+    environment:
+      SERVER_NAME: ${SERVER_NAME:-Palworld}
+      SERVER_DESCRIPTION: ${SERVER_DESCRIPTION:-}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?must be set in games/palworld/.env}
+      SERVER_PASSWORD: ${SERVER_PASSWORD:?must be set in games/palworld/.env}
+      PLAYERS: ${PLAYERS:-32}
+    ports:
+      - "8211:8211/udp"
+    volumes:
+      - ./start.sh:/start.sh:ro,z
+      - ${GAME_DATA_DIR:?run through ./nserv}:/pal/Package/Pal/Saved:z
+    healthcheck:
+      # 2013 is port 8211 in hexadecimal: this needs no network tool in the image.
+      test: ["CMD-SHELL", "cat /proc/net/udp* | grep -q ':2013 '"]
+      interval: 30s
+      timeout: 15s
+      retries: 5
+      start_period: 10m
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "3"
