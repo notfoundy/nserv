@@ -126,12 +126,25 @@ install_web() {
     if [[ -f "$ROOT/proxy/.env" ]] || configure_proxy; then
         ask_setting proxy ACME_EMAIL "E-mail for Let's Encrypt, in case of a problem with the certificate" \
             '^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$'
+        open_firewall
         start_proxy
         info "Web interface: https://$(sed -n 's/^DOMAIN=//p' "$ROOT/proxy/.env")"
     else
         info "Web interface: run \"ssh -L 8090:localhost:8090 $(id -un)@<VPS IP>\" on your computer, then open http://localhost:8090"
     fi
     info "The password is in web/.env."
+}
+
+# Traefik uses the host network, so unlike the ports of the games, which Docker publishes itself,
+# ufw blocks it. Let's Encrypt needs these ports too, so this comes before Traefik starts.
+open_firewall() {
+    local status
+    has ufw || return 0
+    # ufw translates its output.
+    status="$(as_root env LC_ALL=C ufw status)" || err "The state of ufw is unknown."
+    [[ "$status" == "Status: active"* ]] || return 0
+    info "Opening the ports 80 and 443 in ufw"
+    as_root ufw allow 80,443/tcp || err "ufw failed. Run: sudo ufw allow 80,443/tcp"
 }
 
 configure_web() {
