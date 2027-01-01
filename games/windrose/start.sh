@@ -14,6 +14,34 @@ as_game_user() { exec setpriv --reuid=ue_user --regid=ue_user --clear-groups "$@
 
 has_world() { grep -qE '"WorldIslandId"[[:space:]]*:[[:space:]]*"[^"]+"' "$CONFIG"; }
 
+# Prints the ID of the world to load among the ones in the save, or nothing if there is none. After
+# "nserv save use", the ID in the configuration is the one of another save.
+saved_world() {
+    local file id newest="" world=""
+    for file in "$APP"/R5/Saved/SaveProfiles/Default/RocksDB*/*/Worlds/*/WorldDescription.json; do
+        [[ -f "$file" ]] || continue
+        id="$(basename "$(dirname "$file")")"
+        [[ "$id" =~ ^[0-9A-Za-z]+$ ]] || continue
+        if grep -qE "\"WorldIslandId\"[[:space:]]*:[[:space:]]*\"$id\"" "$CONFIG"; then
+            world="$id"
+            break
+        fi
+        if [[ -z "$newest" || "$(dirname "$file")" -nt "$newest" ]]; then
+            newest="$(dirname "$file")"
+            world="$id"
+        fi
+    done
+    echo "$world"
+}
+
+# Without this, the server would create a new world instead of loading the one in the save.
+select_world() {
+    WORLD="$1" perl -0777 -i -pe '
+        s/("WorldIslandId"\s*:\s*)"[^"]*"/$1"$ENV{WORLD}"/
+            or die "start.sh: WorldIslandId not found in ServerDescription.json\n";
+    ' "$CONFIG"
+}
+
 # The server creates the IDs of the server and the world itself, so let it write the file once.
 generate_config() {
     local pid second
@@ -67,7 +95,10 @@ touch "$CONFIG"
 ln -sfn "$CONFIG" "$APP/R5/ServerDescription.json"
 chown -R ue_user:ue_user "$APP/R5/Saved"
 
+# Before generate_config, which creates another world.
+world="$(saved_world)"
 has_world || generate_config
+if [[ -n "$world" ]]; then select_world "$world"; fi
 apply_settings
 chown ue_user:ue_user "$CONFIG"
 

@@ -106,7 +106,7 @@ cmd_update() {
         die "Update cancelled because the backup failed, $GAME was restarted."
     fi
     prune_backups "$GAME"
-    start_game "$GAME" || die "$GAME fails to restart. Its saves are in backups/$GAME/."
+    start_game "$GAME" || die "$GAME fails to restart. Its saves are in backups/$GAME/$SAVE/."
     remove_old_images "$GAME"
     info "$GAME was restarted."
 }
@@ -124,21 +124,40 @@ cmd_backup() {
     prune_backups "$GAME"
 }
 
+# Sets YES and ARGS from the arguments of a command that asks for a confirmation.
+parse_yes() {
+    local arg
+    YES=false
+    ARGS=()
+    for arg in "$@"; do
+        if [[ "$arg" == --yes ]]; then YES=true; else ARGS+=("$arg"); fi
+    done
+}
+
+confirm() {
+    local answer=""
+    if $YES; then return; fi
+    read -r -p "$1 [y/N] " answer || true
+    [[ "$answer" == [yY] ]]
+}
+
 cmd_restore() {
-    [[ $# -eq 2 ]] || die "Usage: ./nserv restore <game> <archive>"
-    local game="$1" archive="$ROOT/backups/$1/$2" was_active=false answer
+    parse_yes "$@"
+    [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: ./nserv restore <game> <archive> [--yes]"
+    local game="${ARGS[0]}" archive was_active=false
     require_game "$game"
-    [[ -f "$archive" ]] || archive="$2"
-    [[ -f "$archive" ]] || die "Archive not found: $2"
-    gzip -t "$archive" || die "Corrupt archive: $archive"
     lock
+    load_save "$game" || exit 1
+    archive="$ROOT/backups/$game/$SAVE/${ARGS[1]}"
+    [[ -f "$archive" ]] || archive="${ARGS[1]}"
+    [[ -f "$archive" ]] || die "Archive not found in the active save, $SAVE: ${ARGS[1]}"
+    gzip -t "$archive" || die "Corrupt archive: $archive"
     load_active
     [[ " ${ACTIVE[*]-} " != *" $game "* ]] || was_active=true
     load_backup_paths "$game"
     ensure_helper
 
-    read -r -p "Replace the current saves of $game with $(basename "$archive")? [y/N] " answer || true
-    [[ "$answer" == [yY] ]] || die "Restore cancelled."
+    confirm "Replace the save $SAVE of $game with $(basename "$archive")?" || die "Restore cancelled."
 
     if $was_active; then stop_game "$game" || die "Cannot stop $game."; fi
     if ! backup_game "$game" "pre-restore-"; then
@@ -146,10 +165,10 @@ cmd_restore() {
         die "Restore cancelled: the current state could not be backed up."
     fi
 
-    if ! extract_backup "$game" "$archive"; then
+    if ! extract_backup "$game" "$archive" "$SAVE"; then
         if $was_active; then start_game "$game" || err "$game could not be restarted."; fi
         die "Restore failed."
     fi
-    info "Saves of $game restored."
+    info "Save $SAVE of $game restored."
     if $was_active; then start_game "$game" || die "$game fails to restart."; fi
 }

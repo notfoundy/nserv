@@ -1,4 +1,3 @@
 # Paths relative to data/enshrouded/, one per line.
-# The rest is excluded: Steam can always download it again.
+# Only the saves: the configuration stays in place, and Steam can download the rest again.
 server/savegame
-server/enshrouded_server.json

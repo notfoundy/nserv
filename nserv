@@ -12,6 +12,8 @@ source "$ROOT/lib/engine.sh"
 source "$ROOT/lib/games.sh"
 # shellcheck source=lib/backup.sh
 source "$ROOT/lib/backup.sh"
+# shellcheck source=lib/saves.sh
+source "$ROOT/lib/saves.sh"
 # shellcheck source=lib/commands.sh
 source "$ROOT/lib/commands.sh"
 # shellcheck source=lib/systemd.sh
@@ -30,7 +32,8 @@ Usage: ./nserv <command>
   update                     back up, update and restart the active game
   logs [game]                follow the logs (default: active game)
   backup [game]              back up (default: active game)
-  restore <game> <archive>   restore an archive from backups/<game>/
+  restore <game> <archive>   go back to a backup of the active save
+  save <command>             manage the saves of a game, see ./nserv save
   bot update|status|logs     manage the Discord bot
 USAGE
 }
@@ -39,7 +42,7 @@ main() {
     local command="${1:-help}"
     [[ $# -eq 0 ]] || shift
     case "$command" in
-        list | status | switch | stop | update | logs | backup | restore)
+        list | status | switch | stop | update | logs | backup | restore | save)
             detect_engine
             "cmd_$command" "$@"
             ;;

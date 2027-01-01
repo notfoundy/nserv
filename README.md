@@ -36,12 +36,52 @@ Each game has its own README in `games/<game>/`, with its settings and the ports
 | `./nserv update`                   | Back up, update and restart the active game |
 | `./nserv logs [game]`              | Follow the logs                             |
 | `./nserv backup [game]`            | Back up without stopping                    |
-| `./nserv restore <game> <archive>` | Restore an archive from `backups/<game>/`   |
+| `./nserv restore <game> <archive>` | Go back to a backup of the active save      |
+| `./nserv save ...`                 | Manage the saves, see below                 |
 | `./nserv bot update`               | Update the Discord bot, see below           |
 
 If a game crashes right after a `switch`, the previous one is restarted.
 
-The last 7 backups of each game are kept, on the VPS only: copy some elsewhere from time to time.
+## Saves and backups
+
+- A **save** is a playthrough with a name, such as `main` or `coop`. Each game has one active save,
+  the one it loads. The first one is called `main`.
+- A **backup** is a dated copy of a save, in `backups/<game>/<save>/`. An inactive save only exists
+  as its latest backup.
+
+A save holds all the progress stored on the server, but no configuration: server name, passwords and
+settings stay in place when you change saves, and are neither exported nor backed up. Some games keep
+the characters on each player's PC instead: see the README of the game.
+
+| Command                                        | Effect                                              |
+| ---------------------------------------------- | --------------------------------------------------- |
+| `./nserv save list [game]`                     | List the saves and their backups (`*` = active)     |
+| `./nserv save use <game> <save>`               | Back up the active save, load another one           |
+| `./nserv save new <game> <save>`               | Back up the active save, start a new world          |
+| `./nserv save export <game> [save] [backup]`   | Write a save to stdout, by default the active one   |
+| `./nserv save import <game> <save> [file]`     | Add an exported save, without loading it            |
+| `./nserv save delete <game> <save>`            | Delete an inactive save and its backups             |
+
+If the game is running, `use` and `new` restart it. If it does not start with the other save, the
+previous one is put back.
+
+To download and upload saves, run this on your PC, with the path of `nserv` on the VPS:
+
+```sh
+ssh <vps> nserv/nserv save export palworld > palworld.tar.gz
+ssh <vps> nserv/nserv save import palworld coop < palworld.tar.gz
+```
+
+Only archives made by `nserv` can be imported, not yet the worlds of a single-player game.
+
+The last 7 backups of each save are kept, on the VPS only: download some from time to time. Backups
+made before a `restore` (`pre-restore-*`) are never deleted automatically.
+
+Archives made before saves had names also contain the configuration, with its passwords. Share them
+through `save export`, which removes it, rather than by copying the files.
+
+For scripts, `save list --json` describes the saves, and `--yes` skips the confirmation of `restore`
+and `save delete`. Messages go to stderr, and the exit code is not 0 on failure.
 
 ## Nightly update
 
@@ -71,7 +111,8 @@ Create `games/<game>/` with:
 
 - `compose.yml`: mount `${GAME_DATA_DIR}` with the `:z` option
 - `.env.example`: settings, without secrets
-- `backup-paths`: what to back up in `data/<game>/`, one path per line
+- `backup-paths`: the saves in `data/<game>/`, one path per line. Leave out the configuration, and
+  check that the game loads the right world after `./nserv save new` and `./nserv save use`
 - `README.md`: settings and ports to open
 
 Use the publisher's official image, with the `latest` tag if it contains the game. If there is none,

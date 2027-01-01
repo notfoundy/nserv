@@ -40,6 +40,15 @@ run `./nserv update` after a change.
 The game updates when the server starts, so the nightly update is enough. To get a game patch right
 away, run `./nserv update`.
 
+## Saves
+
+A save holds the `.sav` files, with the factory and its players, and the blueprints. The name and
+passwords of the server are not part of it.
+
+The server remembers the name of the session to load. After `./nserv save use`, if the game does not
+load, pick the session in _Server Manager_ → _Manage Saves_. After `./nserv save new`, create the game
+in _Server Manager_ → _Create Game_.
+
 ## Image
 
 There is no official image, so we use [`robtme/satisfactory-server`](https://github.com/robtme/satisfactory-server), the one named by the [Satisfactory wiki](https://satisfactory.wiki.gg/wiki/Dedicated_servers).

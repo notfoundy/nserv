@@ -43,8 +43,16 @@ every start: do not edit that file by hand.
 If the world is listed but cannot be joined, check the ports. Steam invites do not work with dedicated
 servers, according to the [developer's guide][guide].
 
-The server loads the most recent save. To import a world, stop the server and copy its `.sav` file into
-the save folder in `data/dragonwilds/RSDragonwilds/Saved/`.
+## Saves
+
+A save holds the world. The name of a world created by `./nserv save new` is `DEFAULT_WORLD_NAME`.
+
+The game also writes the world password into the `.sav` file: change `WORLD_PASSWORD` before sharing an
+export if it must stay secret.
+
+The server loads the most recent `.sav` file. To import a single-player world, run
+`./nserv save new dragonwilds <save>`, then `./nserv stop`, and replace the `.sav` file in
+`data/dragonwilds/RSDragonwilds/Saved/SaveGames/` with yours, without renaming it.
 
 ## Updating
 

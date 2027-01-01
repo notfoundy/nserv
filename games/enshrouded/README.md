@@ -39,6 +39,11 @@ a change.
 The game updates when the server starts, so the nightly update is enough. To get a game patch right
 away, run `./nserv update`.
 
+## Saves
+
+A save holds the world. The characters stay on each player's PC: they keep their level and inventory
+when you change saves.
+
 ## Image
 
 We found no official image, so we use

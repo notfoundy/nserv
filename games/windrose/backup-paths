@@ -1,4 +1,3 @@
 # Paths relative to data/windrose/, one per line.
+# start.sh puts the ID of the world back into ServerDescription.json, which is not part of a save.
 SaveProfiles
-# Holds the ID of the world to load.
-ServerDescription.json

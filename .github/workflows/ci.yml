@@ -43,3 +43,5 @@ jobs:
         run: tests/bot_test.sh
       - name: Test "nserv update" and the nightly check
         run: tests/update_test.sh
+      - name: Test "nserv save" and the backups
+        run: tests/saves_test.sh

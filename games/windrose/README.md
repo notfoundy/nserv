@@ -32,6 +32,14 @@ by hand while the server is stopped, except the IDs.
    it with `./nserv logs`.
 2. In-game, join with _Direct IP_: VPS IP, port 7777. Invite codes are disabled.
 
+## Saves
+
+A save holds the world. According to the developer, the characters stay on each player's PC: they
+keep their progress when you change saves.
+
+The ID of the world is in `ServerDescription.json`, which is not part of a save: `start.sh` sets it to
+the world it finds in the save.
+
 ## Updating
 
 The game is inside the image and its version must match the players'. We follow the `latest` tag, so

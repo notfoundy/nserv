@@ -1,4 +1,4 @@
 # Paths relative to data/palworld/, one per line.
 SaveGames
-# Holds the settings and the ID of the world to load.
-Config
+# Holds the ID of the world to load. The server settings and passwords are in another file.
+Config/LinuxServer/GameUserSettings.ini

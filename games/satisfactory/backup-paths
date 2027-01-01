@@ -1,3 +1,4 @@
 # Paths relative to data/satisfactory/, one per line.
-# gamefiles/ is excluded: Steam can always download it again.
-saved
+# Only the saves: the configuration stays in place, and Steam can download the rest again.
+saved/server
+saved/blueprints

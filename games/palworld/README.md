@@ -36,6 +36,11 @@ the [official list](https://docs.palworldgame.com/settings-and-operation/configu
 The server is not listed publicly: join it by its address. `start.sh` saves the world when the server
 stops, through the game's REST API, which is only reachable inside the container.
 
+## Saves
+
+A save holds the world and its players: characters, Pals, inventories and bases. The settings are not
+part of it, nor of the backups: keep a copy of the options you edit by hand in `PalWorldSettings.ini`.
+
 ## Updating
 
 The game is inside the image and its version must match the players'. We follow the `latest` tag, so

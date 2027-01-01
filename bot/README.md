@@ -14,7 +14,7 @@ The last three ask for a confirmation. Saba-chan also announces in a channel of 
 Discord server when a game starts, is ready, stops, crashes or recovers, including after a command
 run over SSH (checked every 30 s). Now and then, she adds a remark of her own.
 
-`logs`, `backup` and `restore` are only available over SSH.
+`logs`, `backup`, `restore` and `save` are only available over SSH.
 
 ## Create the bot on Discord
 
