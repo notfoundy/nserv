@@ -91,6 +91,10 @@ the characters on each player's PC instead: see the README of the game.
 If the game is running, `use` and `new` restart it. If it does not start with the other save, the
 previous one is put back.
 
+If a change of save or a `restore` is interrupted, by a reboot for example, the game stays stopped and
+the next command that needs its save finishes the loading first. Run the same `save use` again, or
+`nserv switch <game>`, to start the game. It never starts on, nor backs up, a half-loaded save.
+
 An export adds no backup and deletes none.
 
 To download and upload saves, run this on your PC:

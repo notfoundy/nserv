@@ -47,6 +47,7 @@ backup_game() {
     local game="$1" prefix="${2:-}" dir archive code=0
     BACKUP_ARCHIVE=""
     load_backup_paths "$game"
+    finish_loading "$game" || return 1
     load_save "$game" || return 1
     dir="$BACKUP_DIR/$game/$SAVE"
     archive="$dir/$prefix$(date +%Y%m%d-%H%M%S).tar.gz"
@@ -80,38 +81,85 @@ prune_backups() {
     done < <(printf '%s\n' "$BACKUP_DIR/$1/$SAVE"/[0-9]*.tar.gz | sort -r | tail -n +"$((keep + 1))")
 }
 
+# Replaces the active save. The new one is prepared in .restore/: files/ and its name, save. Renaming
+# this folder to .nserv-loading marks the save as being loaded, before anything is deleted. From then on
+# nothing else is needed to finish, and "finish" can be run again wherever it was interrupted.
+# shellcheck disable=SC2016
+LOADING_SCRIPT='
+    # The container of a killed nserv may still be working on this folder.
+    exec 9<.
+    flock 9
+
+    # If the game never started, its folders must still belong to the user that runs it.
+    make_dir() {
+        [ -d "$1" ] && return
+        make_dir "$(dirname "$1")"
+        mkdir "$1"
+        chown "$owner" "$1"
+    }
+
+    finish() {
+        rm -rf .restore
+        [ -e .nserv-loading ] || return 0
+        # Also remove what the new save lacks, to never mix two saves.
+        if [ ! -e .nserv-loading/cleared ]; then
+            for path; do rm -rf "$path"; done
+            touch .nserv-loading/cleared
+        fi
+        for path; do
+            [ -e ".nserv-loading/files/$path" ] || continue
+            owner="$(stat -c %u:%g ".nserv-loading/files/$path")"
+            make_dir "$(dirname "$path")"
+            mv ".nserv-loading/files/$path" "$path"
+        done
+        [ ! -e .nserv-loading/save ] || mv .nserv-loading/save .nserv-save
+        # Renamed first: without "cleared", a half-deleted mark would delete the new save.
+        mv .nserv-loading .restore
+        rm -rf .restore
+    }
+
+    # load <save> <path...>
+    load() {
+        echo "$1" >.restore/save
+        shift
+        sync
+        mv .restore .nserv-loading
+        finish "$@"
+    }
+'
+
+# finish_loading <game>: ends the loading of a save that was interrupted. Until then, the game must
+# neither start nor be backed up.
+finish_loading() {
+    local data="$DATA_DIR/$1"
+    [[ -e "$data" ]] || return 0
+    if [[ -r "$data" && -x "$data" ]]; then
+        [[ -e "$data/.restore" || -e "$data/.nserv-loading" ]] || return 0
+        [[ ! -e "$data/.nserv-loading" ]] || info "Finishing the interrupted loading of a save of $1"
+    fi
+    load_backup_paths "$1"
+    # shellcheck disable=SC2016
+    helper "$1" rw "$LOADING_SCRIPT"'finish "$@"' "${BACKUP_PATHS[@]}" </dev/null && return
+    err "The loading of a save of $1 was interrupted and cannot be finished."
+    return 1
+}
+
 # extract_backup <game> <archive> <save>: puts an archive in place as the active save.
-# Extract aside, then replace: an incomplete archive never touches the saves.
+# An incomplete archive never touches the saves.
 extract_backup() {
     local game="$1" archive="$2" save="$3"
     # shellcheck disable=SC2016
-    helper "$game" rw '
+    helper "$game" rw "$LOADING_SCRIPT"'
         save="$1"
         shift
-        rm -rf .restore
-        mkdir .restore
-        trap "rm -rf \"$PWD/.restore\"" EXIT
-        tar -xzpf - -C .restore
+        finish "$@"
+        trap "rm -rf .restore" EXIT
+        mkdir -p .restore/files
+        tar -xzpf - -C .restore/files
         found=0
-        for path; do [ ! -e ".restore/$path" ] || found=1; done
+        for path; do [ ! -e ".restore/files/$path" ] || found=1; done
         [ "$found" = 1 ] || { echo "No known save found in this archive" >&2; exit 1; }
-
-        # If the game never started, its folders must still belong to the user that runs it.
-        make_dir() {
-            [ -d "$1" ] && return
-            make_dir "$(dirname "$1")"
-            mkdir "$1"
-            chown "$owner" "$1"
-        }
-        # Also remove what the archive lacks, to never mix two saves.
-        for path; do rm -rf "$path"; done
-        for path; do
-            [ -e ".restore/$path" ] || continue
-            owner="$(stat -c %u:%g ".restore/$path")"
-            make_dir "$(dirname "$path")"
-            mv ".restore/$path" "$path"
-        done
-        echo "$save" >.nserv-save
+        load "$save" "$@"
     ' "$save" "${BACKUP_PATHS[@]}" <"$archive"
 }
 
@@ -120,11 +168,12 @@ clear_save() {
     local game="$1" save="$2"
     mkdir -p "$DATA_DIR/$game"
     # shellcheck disable=SC2016
-    helper "$game" rw '
+    helper "$game" rw "$LOADING_SCRIPT"'
         save="$1"
         shift
-        for path; do rm -rf "$path"; done
-        echo "$save" >.nserv-save
+        finish "$@"
+        mkdir -p .restore/files
+        load "$save" "$@"
     ' "$save" "${BACKUP_PATHS[@]}" </dev/null
 }
 

@@ -234,8 +234,7 @@ cmd_restore() {
     [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: nserv restore <game> <archive> [--yes]"
     local game="${ARGS[0]}" archive was_active=false
     require_game "$game"
-    lock
-    load_save "$game" || exit 1
+    lock_save "$game"
     archive="$BACKUP_DIR/$game/$SAVE/${ARGS[1]}"
     [[ -f "$archive" ]] || archive="${ARGS[1]}"
     [[ -f "$archive" ]] || die "Archive not found in the active save, $SAVE: ${ARGS[1]}"

@@ -125,6 +125,7 @@ remove_old_images() {
 start_game() {
     local game="$1" ids id state restarts second
     local -A restarts_before=()
+    finish_loading "$game" || return 1
     info "Starting $game"
     mkdir -p "$DATA_DIR/$game"
     # The game may already be running, with restarts that are not a failure of this start.

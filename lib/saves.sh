@@ -45,17 +45,26 @@ require_new_save() {
     ! save_exists "$1" "$2" || die "The save $2 already exists for $1."
 }
 
-# Sets SAVE, the active save of a game. Returns an error instead of exiting: the game may be stopped
-# and waiting for a rollback.
+# For the commands that depend on the active save. Also sets SAVE.
+lock_save() {
+    lock
+    finish_loading "$1" || exit 1
+    load_save "$1" || exit 1
+}
+
+# Sets SAVE, the active save of a game, or the one being loaded. Returns an error instead of exiting: the
+# game may be stopped and waiting for a rollback.
 load_save() {
     local data="$DATA_DIR/$1"
     migrate_backups "$1" || return 1
     SAVE=""
     if [[ -r "$data" && -x "$data" ]]; then
-        [[ ! -e "$data/.nserv-save" ]] || SAVE="$(<"$data/.nserv-save")" || return 1
+        SAVE="$(cat "$data/.nserv-loading/save" 2>/dev/null)" || [[ ! -e "$data/.nserv-save" ]] ||
+            SAVE="$(<"$data/.nserv-save")" || return 1
     elif [[ -e "$data" ]]; then
-        # shellcheck disable=SC2016
-        SAVE="$(helper "$1" ro '[ ! -e .nserv-save ] || cat .nserv-save' </dev/null)" || return 1
+        SAVE="$(helper "$1" ro '
+            cat .nserv-loading/save 2>/dev/null || [ ! -e .nserv-save ] || cat .nserv-save
+        ' </dev/null)" || return 1
     fi
     SAVE="${SAVE:-$DEFAULT_SAVE}"
     valid_save "$SAVE" || { err "Invalid save name in $DATA_DIR/$1/.nserv-save"; return 1; }
@@ -151,10 +160,13 @@ save_use() {
     [[ $# -eq 2 ]] || die "Usage: nserv save use <game> <save>"
     local archive
     require_game "$1"
-    lock
-    load_save "$1" || exit 1
+    lock_save "$1"
     require_save "$1" "$2"
-    [[ "$2" != "$SAVE" ]] || { info "$2 is already the active save of $1."; return; }
+    if [[ "$2" == "$SAVE" ]]; then
+        info "$2 is already the active save of $1."
+        start_again "$1"
+        return
+    fi
     archive="$(latest_backup "$1" "$2")"
     if [[ -n "$archive" ]]; then
         gzip -t "$archive" || die "Corrupt archive: $archive"
@@ -164,11 +176,22 @@ save_use() {
     replace_save "$1" "$2" "$archive"
 }
 
+# An interrupted change of save leaves the active game stopped.
+start_again() {
+    load_active
+    repair_switch
+    [[ "$1" == "$WANTED" ]] && ! is_running "$1" || return 0
+    begin_operation save "$1"
+    # The container of a crashed game is replaced: its restarts would count as a failed start.
+    stop_game "$1" || die "Cannot remove the stopped container of $1."
+    start_game "$1" || die "$1 fails to start."
+    end_operation
+}
+
 save_new() {
     [[ $# -eq 2 ]] || die "Usage: nserv save new <game> <save>"
     require_game "$1"
-    lock
-    load_save "$1" || exit 1
+    lock_save "$1"
     require_new_save "$1" "$2"
     replace_save "$1" "$2" ""
 }
@@ -221,8 +244,7 @@ save_export() {
     local game="$1" save archive code=0
     require_game "$game"
     [[ ! -t 1 ]] || die "Redirect the output to a file: nserv save export $* > $game.tar.gz"
-    lock
-    load_save "$game" || exit 1
+    lock_save "$game"
     save="${2:-$SAVE}"
     require_save "$game" "$save"
     load_backup_paths "$game"
@@ -285,8 +307,7 @@ save_import() {
     import_archive "$game" <"$IMPORT_DIR/received" >"$archive" || die "Import failed, nothing was added."
     gzip -t "$archive" || die "Import failed, nothing was added."
 
-    lock
-    load_save "$game" || exit 1
+    lock_save "$game"
     require_new_save "$game" "$save"
     mv "$IMPORT_DIR/save" "$dir/$save"
     info "$save was added. Load it with: nserv save use $game $save"
@@ -297,8 +318,7 @@ save_delete() {
     [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: nserv save delete <game> <save> [--yes]"
     local game="${ARGS[0]}" save="${ARGS[1]}"
     require_game "$game"
-    lock
-    load_save "$game" || exit 1
+    lock_save "$game"
     require_save "$game" "$save"
     [[ "$save" != "$SAVE" ]] || die "$save is the active save of $game: load another one first."
     confirm "Delete the save $save of $game and all its backups?" || die "Nothing was deleted."

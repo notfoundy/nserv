@@ -298,6 +298,106 @@ nserv save use demo copy || fail "use after a restore"
 nserv save use demo main || fail "back to the restored save"
 world_is old
 
+# nserv and its container killed while a save is loaded, just before a command of the container.
+for name in mv touch; do
+    cat >"$TMP/bin/$name" <<SH
+#!/bin/sh
+if [ -e "\$STATE/kill-before" ] && [ "$name \$*" = "\$(cat "\$STATE/kill-before")" ]; then
+    rm "\$STATE/kill-before"
+    kill -9 "\$(cat "\$STATE/pid")" "\$PPID"
+    exit 1
+fi
+exec $(command -v "$name") "\$@"
+SH
+    chmod +x "$TMP/bin/$name"
+done
+
+# killed_before <command of the container> <nserv arguments...>
+killed_before() {
+    echo "$1" >"$STATE/kill-before"
+    shift
+    "$APP/nserv" "$@" >"$TMP/out" 2>"$TMP/err" &
+    echo $! >"$STATE/pid"
+    if wait $! 2>/dev/null; then fail "should be killed: $*"; fi
+    [[ ! -e "$STATE/kill-before" ]] || fail "was not killed: $*"
+}
+
+nothing_left() {
+    [[ ! -e "$DATA/.restore" && ! -e "$DATA/.nserv-loading" ]] || fail "the loading left files behind"
+}
+
+nserv save use demo main || fail "main before the interruptions"
+write_world main-4
+echo id-4 >"$DATA/game/world id"
+nserv save new demo spare || fail "new save before the interruptions"
+write_world spare-1
+
+# Before the mark, nothing has changed.
+killed_before "mv .restore .nserv-loading" save use demo main
+world_is spare-1
+active_is spare
+[[ ! -e "$STATE/running" ]] || fail "the game should be stopped"
+nserv update || fail "update after an early interruption"
+world_is spare-1
+nothing_left
+[[ -e "$STATE/running" ]] || fail "update did not start the game"
+
+# After it, the loading is finished wherever it stopped. No game crashes here: no need to watch its start.
+export START_CHECK_SECONDS=0
+for step in "touch .nserv-loading/cleared" \
+    "mv .nserv-loading/files/game/worlds game/worlds" \
+    "mv .nserv-loading/files/game/world id game/world id" \
+    "mv .nserv-loading/save .nserv-save" \
+    "mv .nserv-loading .restore"; do
+    for resume in "save use demo main" "update" "switch demo" "backup demo" "save export demo"; do
+        killed_before "$step" save use demo main
+        active_is main
+        # shellcheck disable=SC2086
+        nserv $resume || fail "$resume after: $step"
+        world_is main-4
+        [[ "$(cat "$DATA/game/world id")" == id-4 ]] || fail "$resume after: $step: incomplete save"
+        active_is main
+        nothing_left
+        case "$resume" in
+            backup* | *export*) ;;
+            *) [[ -e "$STATE/running" ]] || fail "$resume did not start the game" ;;
+        esac
+        nserv save use demo spare || fail "back to spare"
+        world_is spare-1
+    done
+done
+
+export START_CHECK_SECONDS=1
+
+# As long as it cannot be finished, the game neither starts nor is backed up.
+killed_before "touch .nserv-loading/cleared" save use demo main
+backups="$(cd "$BACKUPS" && find . | sort)"
+touch "$STATE/run-fails"
+for command in "update" "backup demo" "save use demo main" "save export demo" "switch demo"; do
+    # shellcheck disable=SC2086
+    refused $command
+    [[ ! -e "$STATE/running" ]] || fail "$command started a half-loaded save"
+done
+rm "$STATE/run-fails"
+[[ "$(cd "$BACKUPS" && find . | sort)" == "$backups" ]] || fail "a half-loaded save was backed up"
+nserv switch demo || fail "switch once the loading can be finished"
+world_is main-4
+
+killed_before "touch .nserv-loading/cleared" save new demo empty
+refused save delete demo empty --yes
+active_is empty
+[[ ! -e "$DATA/game/worlds" ]] || fail "the interrupted new save is not empty"
+nothing_left
+nserv save use demo main || fail "main after an interrupted new save"
+world_is main-4
+archive="$(basename "$(find "$BACKUPS/main" -name '[0-9]*.tar.gz' | sort | tail -n 1)")"
+write_world main-5
+killed_before "touch .nserv-loading/cleared" restore demo "$archive" --yes
+nserv switch demo || fail "switch after an interrupted restore"
+world_is main-4
+write_world main-3
+for save in spare empty; do nserv save delete demo "$save" --yes || fail "delete $save"; done
+
 # Rotation: per save, and never the last backup.
 for day in 1 2 3 4 5 6 7 8 9; do
     cp "$TMP/main.tar.gz" "$BACKUPS/main/2026020$day-050000.tar.gz"
