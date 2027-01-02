@@ -15,6 +15,7 @@ printf 'services:\n  demo:\n    image: example/demo:latest\n' >"$APP/games/demo/
 echo saves >"$APP/games/demo/backup-paths"
 echo 'Demo "1"' >"$APP/games/demo/label"
 echo image >"$APP/games/demo/icon.jpg"
+echo image >"$APP/games/demo/cover.jpg"
 touch "$TMP/etc/games/demo.env"
 
 export STATE="$TMP/state" PATH="$TMP/bin:$PATH" GAME_ENGINE=docker START_CHECK_SECONDS=1
@@ -94,8 +95,8 @@ status_has() {
 }
 rm "$STATE/running"
 status_has '"active":"demo","operation":null'
-status_has '"name":"demo","label":"Demo \"1\"","icon":"'"$APP/games/demo/icon.jpg"'","state":'
-for file in label icon.jpg; do
+status_has '"name":"demo","label":"Demo \"1\"","icon":"'"$APP/games/demo/icon.jpg"'","cover":"'"$APP/games/demo/cover.jpg"'","state":'
+for file in label icon.jpg cover.jpg; do
     mv "$APP/games/demo/$file" "$TMP/"
     if "$APP/nserv" status --json >"$TMP/out" 2>&1; then fail "a game without $file should be refused"; fi
     grep -q "games/demo/$file" "$TMP/out" || fail "the missing $file is not reported"

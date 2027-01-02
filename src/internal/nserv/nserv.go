@@ -26,6 +26,7 @@ type Game struct {
 	Name     string `json:"name"`  // its folder, which nserv expects in the commands
 	Label    string `json:"label"` // the name shown to people
 	Icon     string `json:"icon"`  // path of an image
+	Cover    string `json:"cover"` // path of a wide image
 	State    string `json:"state"`
 	Health   string `json:"health"`
 	Restarts int    `json:"restarts"`

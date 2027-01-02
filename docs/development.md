@@ -38,6 +38,7 @@ Create `games/<game>/`, then run `./install.sh`:
 | `backup-paths` | Files of the save in the data folder, one path per line, without the configuration |
 | `label`        | Name shown to people, on one line                                                  |
 | `icon.jpg`     | Small square icon from the Steam library, 256 KiB at most                          |
+| `cover.jpg`    | Wide image from the Steam store, 460×215, shown by the web interface               |
 | `import.sh`    | Optional: finds the save in an archive that `nserv` did not export                 |
 
 - Use the official image, with the `latest` tag if it contains the game. If there is none, pin another one by

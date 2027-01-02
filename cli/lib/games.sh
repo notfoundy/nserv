@@ -22,10 +22,12 @@ check_game_info() {
     [[ ! -f "$1/label" ]] || label="$(cat "$1/label")"
     [[ -n "$label" && "$label" != *[[:cntrl:]]* ]] || die "Missing or invalid label, one line of text: $1/label"
     [[ -s "$1/icon.jpg" ]] || die "Missing icon: $1/icon.jpg"
+    [[ -s "$1/cover.jpg" ]] || die "Missing cover: $1/cover.jpg"
 }
 
 game_label() { cat "$INSTALL_DIR/games/$1/label"; }
 game_icon() { echo "$INSTALL_DIR/games/$1/icon.jpg"; }
+game_cover() { echo "$INSTALL_DIR/games/$1/cover.jpg"; }
 
 running_games() {
     local running game

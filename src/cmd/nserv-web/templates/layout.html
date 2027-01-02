@@ -6,7 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0}'>
-<title>{{with .}}{{title .}} · {{end}}nserv</title>
+<title>{{with .}}{{label .}} · {{end}}nserv</title>
 <link rel="icon" href="/static/icon.svg?v={{assets}}" type="image/svg+xml">
 <link rel="stylesheet" href="/static/style.css?v={{assets}}">
 <script src="/static/htmx.min.js?v={{assets}}" defer></script>
@@ -16,11 +16,16 @@
 <a class="brand" href="/">nserv</a>
 <nav aria-label="Main">
 <a href="/"{{if eq .Current "games"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10a5 5 0 0 1 5 5v2a3.5 3.5 0 0 1-6.5 1.8L15 15H9l-.5.8A3.5 3.5 0 0 1 2 14v-2a5 5 0 0 1 5-5zM8 9.5v3M6.5 11h3M16 11h.01"/></svg>Games</a>
-{{range .Games}}<a class="sub" href="/games/{{.}}"{{if eq $.Current (print "game:" .)}} aria-current="page"{{end}}>{{title .}}</a>
+{{range .Games}}<a class="sub" href="/games/{{.Name}}"{{if eq $.Current (print "game:" .Name)}} aria-current="page"{{end}}>{{.Name | label}}{{template "dot" (dot . $.Active false)}}</a>
 {{end}}<a href="/monitoring"{{if eq .Current "monitoring"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg>Monitoring</a>
 </nav>
 <form method="post" action="/logout"><button class="quiet">Log out</button></form>
 </header>{{end}}
+
+{{/* The state of the active game in the sidebar. The answers to htmx replace it with "dots". */}}
+{{define "dot"}}<span id="dot-{{.Game.Name}}"{{if .Swap}} hx-swap-oob="true"{{end}} {{if .Active}}class="phase {{.Game.Phase | phase | class}}" role="img" aria-label="{{phase .Game.Phase}}"{{else}}hidden{{end}}></span>{{end}}
+
+{{define "dots"}}{{range .Games}}{{template "dot" (dot . $.Active true)}}{{end}}{{end}}
 
 {{define "notice"}}{{with .}}<p class="notice{{if .Error}} error{{end}}" role="{{if .Error}}alert{{else}}status{{end}}">{{.Text}}</p>{{end}}{{end}}
 

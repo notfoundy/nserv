@@ -54,7 +54,7 @@ type App struct {
 
 	metrics *metrics.Collector
 	// Apart from the state: the sidebar must not wait for the container engine.
-	gameNames atomic.Pointer[[]string]
+	lastKnown atomic.Pointer[nserv.Snapshot]
 
 	statusMu sync.Mutex
 	status   nserv.Snapshot
@@ -83,8 +83,12 @@ func NewApp(client *nserv.Client, auth *Auth, uploadDir string) (*App, error) {
 	app.templates, err = template.New("").Funcs(template.FuncMap{
 		"assets": func() string { return app.assets },
 		"title":  title,
+		"label":  app.label,
 		"phase":  phaseLabel,
 		"class":  func(label string) string { return strings.ToLower(strings.ReplaceAll(label, " ", "-")) },
+		"dot": func(game nserv.Game, active string, swap bool) Dot {
+			return Dot{Game: game, Active: game.Name == active, Swap: swap}
+		},
 		"actions": func(live Live, game nserv.Game, page string) Actions {
 			return Actions{Game: game.Name, Active: live.Active, Busy: live.Busy, Page: page}
 		},
@@ -97,6 +101,16 @@ func title(name string) string {
 		return ""
 	}
 	return strings.ToUpper(name[:1]) + name[1:]
+}
+
+// label is the name of a game shown to people.
+func (a *App) label(game string) string {
+	if snap := a.lastKnown.Load(); snap != nil {
+		if found, ok := snap.Find(game); ok && found.Label != "" {
+			return found.Label
+		}
+	}
+	return title(game)
 }
 
 func phaseLabel(phase nserv.Phase) string {
@@ -123,6 +137,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("POST /update", a.update)
 	private.HandleFunc("POST /dismiss", a.dismiss)
 	private.HandleFunc("GET /games/{game}", a.game)
+	private.HandleFunc("GET /games/{game}/cover", a.cover)
 	private.HandleFunc("POST /games/{game}/switch", a.switchGame)
 	private.HandleFunc("GET /games/{game}/{tab}", a.game)
 	private.HandleFunc("POST /games/{game}/backup", a.backup)
@@ -195,15 +210,23 @@ func (a *App) render(w http.ResponseWriter, code int, name string, data any) {
 // Nav is the sidebar. Current is "games", "monitoring", a game after "game:", or nothing.
 type Nav struct {
 	Current string
-	Games   []string
+	Games   []nserv.Game
+	Active  string
 }
 
 func (a *App) nav(current string) Nav {
 	nav := Nav{Current: current}
-	if names := a.gameNames.Load(); names != nil {
-		nav.Games = *names
+	if snap := a.lastKnown.Load(); snap != nil {
+		nav.Games, nav.Active = snap.Games, snap.ActiveName
 	}
 	return nav
+}
+
+// Dot is the state of a game in the sidebar. Swap is set in the answers to htmx.
+type Dot struct {
+	Game   nserv.Game
+	Active bool
+	Swap   bool
 }
 
 type ErrorPage struct {
@@ -228,11 +251,7 @@ func (a *App) snapshot(ctx context.Context) (nserv.Snapshot, error) {
 		return snap, err
 	}
 	a.status, a.statusAt = snap, time.Now()
-	names := make([]string, len(snap.Games))
-	for i, game := range snap.Games {
-		names[i] = game.Name
-	}
-	a.gameNames.Store(&names)
+	a.lastKnown.Store(&snap)
 	return snap, nil
 }
 

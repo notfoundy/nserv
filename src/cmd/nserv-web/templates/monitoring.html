@@ -9,6 +9,8 @@
 </body>
 </html>{{end}}
 
+{{define "charts-update"}}{{template "charts" .}}{{template "dots" .Nav}}{{end}}
+
 {{define "charts"}}<div id="charts" hx-get="/monitoring?range={{.Range}}" hx-trigger="every 10s" hx-target="this" hx-swap="outerHTML">
 <nav class="tabs" aria-label="Period">
 {{range .Ranges}}<a href="/monitoring?range={{.Name}}"{{if eq .Name $.Range}} aria-current="page"{{end}}>{{.Name}}</a>

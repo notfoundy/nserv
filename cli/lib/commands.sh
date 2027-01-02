@@ -41,7 +41,7 @@ cmd_status() {
 # Read by the Discord bot and the web interface. Includes stopped containers: "nserv stop" removes
 # them, so one that is still there but not running has crashed or was stopped by other means.
 status_json() {
-    local list game state label icon busy=false operation=null separator=""
+    local list game state label icon cover busy=false operation=null separator=""
     if is_locked; then busy=true; fi
     load_active
     [[ -z "$OPERATION" ]] || operation="{\"name\":\"$OPERATION\",\"game\":\"$TARGET\"}"
@@ -51,8 +51,10 @@ status_json() {
         check_game_info "$INSTALL_DIR/games/$game"
         label="$(json_escape "$(game_label "$game")")"
         icon="$(json_escape "$(game_icon "$game")")"
+        cover="$(json_escape "$(game_cover "$game")")"
         state="$(game_state "$game")" || die "Cannot inspect $game."
-        printf '%s{"name":"%s","label":"%s","icon":"%s",%s}' "$separator" "$game" "$label" "$icon" "$state"
+        printf '%s{"name":"%s","label":"%s","icon":"%s","cover":"%s",%s}' \
+            "$separator" "$game" "$label" "$icon" "$cover" "$state"
         separator=","
     done
     printf ']}\n'

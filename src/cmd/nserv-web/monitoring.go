@@ -250,6 +250,24 @@ func drawChart(m measure, history metrics.History, length time.Duration, now tim
 	return chart
 }
 
+// gauges is empty until the first measure.
+func (a *App) gauges() []Gauge {
+	history := a.metrics.Since(time.Now().Add(-4 * metrics.Interval))
+	if len(history.Samples) == 0 {
+		return nil
+	}
+	var gauges []Gauge
+	last := history.Samples[len(history.Samples)-1]
+	if cpu := last.Values[metrics.CPU]; known(cpu) {
+		gauges = append(gauges, Gauge{"Processor", cpu, percent(cpu)})
+	}
+	if memory := last.Values[metrics.Memory]; known(memory) && history.MemoryTotal > 0 {
+		gauges = append(gauges, Gauge{"Memory", 100 * memory / history.MemoryTotal,
+			bytesSize(memory) + " of " + bytesSize(history.MemoryTotal)})
+	}
+	return gauges
+}
+
 // findGame tells the collector where to look.
 func (a *App) findGame(ctx context.Context) (metrics.Game, error) {
 	snap, err := a.snapshot(ctx)
@@ -282,7 +300,7 @@ func (a *App) monitoring(w http.ResponseWriter, r *http.Request) {
 	}
 	name := "monitoring"
 	if isHTMX(r) {
-		name = "charts"
+		name = "charts-update"
 	}
 	a.render(w, http.StatusOK, name, page)
 }

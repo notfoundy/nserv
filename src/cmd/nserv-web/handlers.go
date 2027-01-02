@@ -36,6 +36,14 @@ type Live struct {
 	Operation *Operation
 	Notice    *Notice
 	Error     string
+	Gauges    []Gauge // only on the home page
+}
+
+// Gauge is a current measure of the VPS.
+type Gauge struct {
+	Title   string
+	Percent float64
+	Text    string
 }
 
 // Actions are the buttons of a game.
@@ -75,20 +83,11 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 	live.Games = snap.Games
 	if active, ok := snap.Active(); ok {
 		live.Active = active.Name
-		// The active game comes first.
-		live.Games = slices.Clone(snap.Games)
-		slices.SortStableFunc(live.Games, func(x, y nserv.Game) int {
-			switch active.Name {
-			case x.Name:
-				return -1
-			case y.Name:
-				return 1
-			}
-			return 0
-		})
 	}
 	if found, ok := snap.Find(game); ok {
 		live.Game = &found
+	} else {
+		live.Gauges = a.gauges()
 	}
 	return live
 }
@@ -104,7 +103,7 @@ func (a *App) live(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("running") == "true" && (live.Operation == nil || !live.Operation.Running) {
 		w.Header().Set("HX-Trigger", "operation-done")
 	}
-	a.render(w, http.StatusOK, "live", live)
+	a.render(w, http.StatusOK, "live-update", live)
 }
 
 // launch starts a long operation and answers with the live part of the page.
@@ -113,7 +112,7 @@ func (a *App) launch(w http.ResponseWriter, r *http.Request, label string, args 
 	if err := a.start(label, args...); err != nil {
 		notice = failed(err)
 	}
-	a.render(w, http.StatusOK, "live", a.liveData(r, r.URL.Query().Get("page"), notice))
+	a.render(w, http.StatusOK, "live-update", a.liveData(r, r.URL.Query().Get("page"), notice))
 }
 
 func (a *App) stop(w http.ResponseWriter, r *http.Request) { a.launch(w, r, "Stopping", "stop") }
@@ -129,7 +128,7 @@ func (a *App) dismiss(w http.ResponseWriter, r *http.Request) {
 		a.operation = Operation{}
 	}
 	a.operationMu.Unlock()
-	a.render(w, http.StatusOK, "live", a.liveData(r, r.URL.Query().Get("page"), nil))
+	a.render(w, http.StatusOK, "live-update", a.liveData(r, r.URL.Query().Get("page"), nil))
 }
 
 // knownGame returns the game of the URL, or answers with an error. Everything below relies on it:
@@ -150,7 +149,7 @@ func (a *App) knownGame(w http.ResponseWriter, r *http.Request) (string, bool) {
 
 func (a *App) switchGame(w http.ResponseWriter, r *http.Request) {
 	if game, ok := a.knownGame(w, r); ok {
-		a.launch(w, r, "Starting "+title(game), "switch", game)
+		a.launch(w, r, "Starting "+a.label(game), "switch", game)
 	}
 }
 
@@ -165,6 +164,16 @@ func (a *App) game(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.renderTab(w, r, game, tab, nil)
+}
+
+func (a *App) cover(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.knownGame(w, r)
+	if !ok {
+		return
+	}
+	game, _ := a.lastKnown.Load().Find(name)
+	w.Header().Set("Cache-Control", "private, max-age=86400")
+	http.ServeFile(w, r, game.Cover)
 }
 
 // renderTab answers with the whole page, or only with the tab if htmx asks for it.
@@ -248,7 +257,7 @@ func (a *App) receive(r *http.Request) (file *os.File, filename, name string, er
 
 func (a *App) backup(w http.ResponseWriter, r *http.Request) {
 	if game, ok := a.knownGame(w, r); ok {
-		a.launch(w, r, "Backing up "+title(game), "backup", game)
+		a.launch(w, r, "Backing up "+a.label(game), "backup", game)
 	}
 }
 
@@ -288,7 +297,7 @@ func checkLabel(text string) (string, error) {
 
 // refuse answers with an error in the live part of the page.
 func (a *App) refuse(w http.ResponseWriter, r *http.Request, game string, err error) {
-	a.render(w, http.StatusOK, "live", a.liveData(r, game, &Notice{Text: err.Error(), Error: true}))
+	a.render(w, http.StatusOK, "live-update", a.liveData(r, game, &Notice{Text: err.Error(), Error: true}))
 }
 
 func (a *App) newSave(w http.ResponseWriter, r *http.Request) {

@@ -2,7 +2,7 @@
 <body>
 {{template "sidebar" .Nav}}
 <main>
-<h1>{{title .Game}}</h1>
+<h1>{{label .Game}}</h1>
 {{template "live" .Live}}
 <nav class="tabs" aria-label="Sections">
 {{range .Tabs}}<a href="/games/{{$.Game}}/{{.}}"{{if eq . $.Tab}} aria-current="page"{{end}}>{{title .}}</a>

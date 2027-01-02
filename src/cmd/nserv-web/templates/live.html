@@ -1,7 +1,7 @@
 {{define "home"}}{{template "head" ""}}
 <body>
 {{template "sidebar" .Nav}}
-<main>
+<main class="home">
 <h1>Games</h1>
 {{template "live" .Live}}
 </main>
@@ -28,20 +28,44 @@
 {{template "phase" .}}
 {{template "actions" (actions $live . $page)}}
 </div>{{end}}
-{{else}}<ul class="games">
-{{range .Games}}<li{{if eq .Name $live.Active}} class="active"{{end}}>
-<a href="/games/{{.Name}}">{{title .Name}}</a>
+{{else if .Games}}
+{{range .Games}}{{if eq .Name $live.Active}}<article class="hero">
+<img class="backdrop" id="backdrop-{{.Name}}" hx-preserve src="/games/{{.Name}}/cover" alt="">
+{{template "cover" .}}
+{{template "phase" .}}
+<div class="about">
+<h2><a id="open-{{.Name}}" href="/games/{{.Name}}">{{label .Name}}</a></h2>
+{{with $live.Gauges}}<a class="gauges" id="open-monitoring" href="/monitoring" title="Monitoring">
+{{range .}}<span class="gauge"><span>{{.Title}}</span><span class="value">{{.Text}}</span><meter min="0" max="100" value="{{printf "%.0f" .Percent}}" aria-label="{{.Title}}"></meter></span>
+{{end}}</a>{{end}}
+<div class="actions">
+{{template "actions" (actions $live . $page)}}
+<a class="button" id="saves-{{.Name}}" href="/games/{{.Name}}/saves">Saves</a>
+</div>
+</div>
+</article>{{end}}{{end}}
+{{if not .Active}}<p class="muted">No game is running. Pick one.</p>{{end}}
+<ul class="games">
+{{range .Games}}{{if ne .Name $live.Active}}<li>
+<a id="open-{{.Name}}" href="/games/{{.Name}}">{{template "cover" .}}<strong>{{label .Name}}</strong></a>
+<div class="row">
 {{template "phase" .}}
 {{template "actions" (actions $live . $page)}}
+</div>
 </li>
-{{else}}{{if not .Error}}<li>No game is installed.</li>{{end}}
-{{end}}</ul>{{end}}
+{{end}}{{end}}</ul>
+{{else if not .Error}}<p class="muted">No game is installed.</p>{{end}}
 </div>{{end}}
+
+{{define "live-update"}}{{template "live" .}}{{template "dots" .}}{{end}}
+
+{{/* hx-preserve: the refresh must not load the images again. */}}
+{{define "cover"}}<img class="cover" id="cover-{{.Name}}" hx-preserve src="/games/{{.Name}}/cover" alt="" width="460" height="215">{{end}}
 
 {{define "phase"}}<span class="phase {{.Phase | phase | class}}">{{phase .Phase}}</span>{{end}}
 
 {{define "actions"}}<div class="actions">
-{{if .IsActive}}<button hx-post="/update?page={{.Page}}" hx-confirm="Back up, update and restart {{title .Game}}? Players will be disconnected."{{if .Busy}} disabled{{end}}>Update and restart</button>
-<button hx-post="/stop?page={{.Page}}" hx-confirm="Stop {{title .Game}}? Players will be disconnected."{{if .Busy}} disabled{{end}}>Stop</button>
-{{else}}<button{{if and .Page (not .Active)}} class="primary"{{end}} hx-post="/games/{{.Game}}/switch?page={{.Page}}"{{if .Active}} hx-confirm="Stop {{title .Active}} and start {{title .Game}}? Players will be disconnected."{{end}}{{if .Busy}} disabled{{end}}>Start</button>{{end}}
+{{if .IsActive}}<button hx-post="/update?page={{.Page}}" hx-confirm="Back up, update and restart {{label .Game}}? Players will be disconnected."{{if .Busy}} disabled{{end}}>Update and restart</button>
+<button hx-post="/stop?page={{.Page}}" hx-confirm="Stop {{label .Game}}? Players will be disconnected."{{if .Busy}} disabled{{end}}>Stop</button>
+{{else}}<button{{if and .Page (not .Active)}} class="primary"{{end}} hx-post="/games/{{.Game}}/switch?page={{.Page}}"{{if .Active}} hx-confirm="Stop {{label .Active}} and start {{label .Game}}? Players will be disconnected."{{end}}{{if .Busy}} disabled{{end}}>Start</button>{{end}}
 </div>{{end}}
