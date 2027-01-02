@@ -21,7 +21,8 @@ body {
     font: 16px/1.5 system-ui, sans-serif;
 }
 
-main, .topbar { width: min(100% - 2.5rem, 46rem); margin-inline: auto; }
+main { width: min(100% - 2.5rem, 46rem); margin-inline: auto; }
+main.wide { width: min(100% - 2.5rem, 72rem); }
 main { padding-block: 2rem 5rem; }
 
 h1 { margin: 0 0 1.5rem; font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
@@ -30,12 +31,37 @@ a { color: inherit; text-underline-offset: 0.2em; }
 ul { margin: 0; padding: 0; list-style: none; }
 small, .muted { color: var(--muted); font-size: 0.875rem; }
 
-.topbar { display: flex; align-items: center; justify-content: space-between; padding-top: 1.25rem; }
-.topbar button { margin-right: -0.9rem; }
-.brand { color: var(--accent); font-weight: 650; text-decoration: none; }
-.back { margin: 0 0 0.5rem; font-size: 0.875rem; }
-.back a { color: var(--muted); text-decoration: none; }
-.back a:hover { color: var(--text); }
+/* Sidebar, or tabs at the bottom of small screens */
+body:not(.login) { display: grid; grid-template-columns: 13rem minmax(0, 1fr); min-height: 100vh; }
+.sidebar {
+    position: sticky;
+    top: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 1.5rem;
+    height: 100vh;
+    padding: 2rem 0.75rem 1.25rem;
+    border-right: 1px solid var(--line);
+    overflow-y: auto;
+}
+.brand { padding-inline: 0.75rem; color: var(--accent); font-weight: 650; text-decoration: none; }
+.sidebar nav { display: flex; flex-direction: column; gap: 0.125rem; }
+.sidebar nav a { padding: 0.4rem 0.75rem; border-radius: 0.5rem; color: var(--muted); font-size: 0.9375rem; text-decoration: none; }
+.sidebar nav .sub { padding-left: 1.5rem; font-size: 0.875rem; }
+.sidebar nav a:hover { color: var(--text); }
+.sidebar nav [aria-current] { background: var(--surface); color: var(--text); font-weight: 550; }
+.sidebar nav svg {
+    display: none;
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: none;
+    stroke: currentcolor;
+    stroke-width: 1.75;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+.sidebar form { margin-top: auto; }
+.sidebar button { padding-inline: 0.75rem; }
 
 .row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; }
 .actions { display: flex; flex-wrap: wrap; gap: 0.5rem; }
@@ -168,6 +194,43 @@ summary { color: var(--muted); font-size: 0.875rem; cursor: pointer; }
     overflow-y: auto;
 }
 
+/* Monitoring */
+.wide section { margin-top: 2rem; }
+.wide .tabs { margin-top: 0; }
+.cores, .charts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 19rem), 1fr)); gap: 1rem; }
+.cores label { display: flex; align-items: center; gap: 0.75rem; font-size: 0.875rem; font-weight: 400; }
+.cores .value { min-width: 2.75rem; text-align: right; font-variant-numeric: tabular-nums; }
+meter { flex: 1; min-width: 0; height: 0.5rem; border: 0; border-radius: 0.25rem; background: var(--line); }
+meter::-webkit-meter-bar { height: 0.5rem; border: 0; border-radius: 0.25rem; background: var(--line); }
+meter::-webkit-meter-optimum-value { border-radius: 0.25rem; background: var(--accent); }
+meter::-moz-meter-bar { border-radius: 0.25rem; background: var(--accent); }
+.charts { margin-top: 1rem; }
+.chart { padding: 1rem; border: 1px solid var(--line); border-radius: 0.5rem; background: var(--surface); }
+.chart .row { align-items: baseline; }
+.chart h3 { margin: 0; font-size: 0.875rem; font-weight: 550; }
+.chart strong { font-weight: 600; overflow-wrap: anywhere; }
+.chart p { margin: 0.25rem 0 0; font-size: 0.8125rem; }
+.plot { position: relative; height: 6rem; margin-top: 0.75rem; border-block: 1px solid var(--line); touch-action: pan-y; }
+.plot svg { display: block; width: 100%; height: 100%; overflow: visible; }
+.plot path { fill: none; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.plot .line { stroke: var(--accent); }
+.plot .fails { stroke: var(--danger); stroke-linecap: butt; }
+.plot .top { position: absolute; top: 0.125rem; left: 0; padding-right: 0.25rem; background: var(--surface); }
+.plot .top, .axis { color: var(--muted); font-size: 0.75rem; font-variant-numeric: tabular-nums; }
+.axis { display: flex; justify-content: space-between; margin-top: 0.25rem; }
+.cursor { position: absolute; inset-block: 0; border-left: 1px solid var(--muted); pointer-events: none; }
+.tip {
+    position: absolute;
+    bottom: calc(100% + 0.25rem);
+    padding: 0.2rem 0.5rem;
+    border: 1px solid var(--line);
+    border-radius: 0.35rem;
+    background: var(--page);
+    font-size: 0.8125rem;
+    white-space: nowrap;
+    pointer-events: none;
+}
+
 .login main { width: min(100% - 2.5rem, 20rem); padding-top: 22vh; }
 .login h1 { color: var(--accent); }
 .login form { display: grid; gap: 0.75rem; }
@@ -175,6 +238,49 @@ summary { color: var(--muted); font-size: 0.875rem; cursor: pointer; }
 .password { position: relative; }
 .password input { padding-right: 4.25rem; }
 .password button { position: absolute; inset-block: 0; right: 0; }
+
+@media (max-width: 48rem) {
+    body:not(.login) { display: block; padding-bottom: calc(3.75rem + env(safe-area-inset-bottom)); }
+    .sidebar {
+        position: static;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+        height: auto;
+        padding: max(0.5rem, env(safe-area-inset-top)) 0.5rem 0;
+        border: 0;
+    }
+    .sidebar form { margin: 0; }
+    /* Within reach of the thumb, and above the home bar of the phone. */
+    .sidebar nav {
+        position: fixed;
+        inset: auto 0 0;
+        z-index: 1;
+        flex-direction: row;
+        gap: 0;
+        padding-bottom: env(safe-area-inset-bottom);
+        border-top: 1px solid var(--line);
+        background: var(--surface);
+    }
+    .sidebar nav a {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 0.125rem;
+        height: 3.75rem;
+        padding: 0;
+        font-size: 0.75rem;
+        -webkit-tap-highlight-color: transparent;
+    }
+    .sidebar nav a:focus-visible { outline-offset: -3px; }
+    .sidebar nav svg { display: block; }
+    .sidebar nav [aria-current], .sidebar nav:has(.sub[aria-current]) a:first-child { color: var(--accent); font-weight: 550; }
+    /* The page "Games" lists them. */
+    .sidebar nav .sub { display: none; }
+    main { padding-block: 1.25rem 2rem; }
+}
 
 @media (max-width: 36rem) {
     .games li { grid-template-columns: 1fr; }

@@ -49,6 +49,7 @@ type Actions struct {
 func (a Actions) IsActive() bool { return a.Game == a.Active }
 
 type Page struct {
+	Nav    Nav
 	Game   string
 	Tab    string
 	Tabs   []string
@@ -93,7 +94,8 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 }
 
 func (a *App) home(w http.ResponseWriter, r *http.Request) {
-	a.render(w, http.StatusOK, "home", Page{Live: a.liveData(r, "", nil)})
+	live := a.liveData(r, "", nil)
+	a.render(w, http.StatusOK, "home", Page{Nav: a.nav("games"), Live: live})
 }
 
 // live answers the polling. The end of an operation also refreshes the saves, see templates/game.html.
@@ -135,12 +137,12 @@ func (a *App) dismiss(w http.ResponseWriter, r *http.Request) {
 func (a *App) knownGame(w http.ResponseWriter, r *http.Request) (string, bool) {
 	snap, err := a.snapshot(r.Context())
 	if err != nil {
-		a.render(w, http.StatusServiceUnavailable, "error", "The state of the games is unavailable.")
+		a.renderError(w, http.StatusServiceUnavailable, "The state of the games is unavailable.")
 		return "", false
 	}
 	game, ok := snap.Find(r.PathValue("game"))
 	if !ok {
-		a.render(w, http.StatusNotFound, "error", "This game does not exist.")
+		a.renderError(w, http.StatusNotFound, "This game does not exist.")
 		return "", false
 	}
 	return game.Name, true
@@ -169,7 +171,7 @@ func (a *App) game(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderTab(w http.ResponseWriter, r *http.Request, game, tab string, notice *Notice) {
 	page := Page{Game: game, Tab: tab, Tabs: []string{"saves", "logs"}, Notice: notice}
 	if !slices.Contains(page.Tabs, tab) {
-		a.render(w, http.StatusNotFound, "error", "This page does not exist.")
+		a.renderError(w, http.StatusNotFound, "This page does not exist.")
 		return
 	}
 
@@ -194,6 +196,7 @@ func (a *App) renderTab(w http.ResponseWriter, r *http.Request, game, tab string
 		return
 	}
 	page.Live = a.liveData(r, game, nil)
+	page.Nav = a.nav("game:" + game)
 	a.render(w, http.StatusOK, "game", page)
 }
 
@@ -413,10 +416,10 @@ func (a *App) exportSave(w http.ResponseWriter, r *http.Request) {
 	backup := r.URL.Query().Get("backup")
 	save, err := a.knownSave(r, game)
 	if errors.Is(err, errUnknownSave) || strings.HasPrefix(backup, "-") {
-		a.render(w, http.StatusNotFound, "error", "This save does not exist.")
+		a.renderError(w, http.StatusNotFound, "This save does not exist.")
 		return
 	} else if err != nil {
-		a.render(w, http.StatusServiceUnavailable, "error", err.Error())
+		a.renderError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
 	args := []string{"save", "export", game, save.ID}
@@ -435,7 +438,7 @@ func (a *App) exportSave(w http.ResponseWriter, r *http.Request) {
 		// Breaks the connection: the browser must not keep a truncated archive.
 		panic(http.ErrAbortHandler)
 	default:
-		a.render(w, http.StatusConflict, "error", message(err))
+		a.renderError(w, http.StatusConflict, message(err))
 	}
 }
 

@@ -17,8 +17,10 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"nserv/internal/metrics"
 	"nserv/internal/nserv"
 )
 
@@ -50,6 +52,10 @@ type App struct {
 	templates *template.Template
 	assets    string // hash of the static files, so that browsers never mix two versions
 
+	metrics *metrics.Collector
+	// Apart from the state: the sidebar must not wait for the container engine.
+	gameNames atomic.Pointer[[]string]
+
 	statusMu sync.Mutex
 	status   nserv.Snapshot
 	statusAt time.Time
@@ -60,6 +66,7 @@ type App struct {
 
 func NewApp(client *nserv.Client, auth *Auth, uploadDir string) (*App, error) {
 	app := &App{nserv: client, auth: auth, uploadDir: uploadDir}
+	app.metrics = metrics.NewCollector(app.findGame)
 	hash := sha256.New()
 	err := fs.WalkDir(files, "static", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
@@ -110,6 +117,7 @@ func (a *App) Handler() http.Handler {
 	private := http.NewServeMux()
 	private.HandleFunc("GET /{$}", a.home)
 	private.HandleFunc("GET /live", a.live)
+	private.HandleFunc("GET /monitoring", a.monitoring)
 	private.HandleFunc("POST /logout", a.logout)
 	private.HandleFunc("POST /stop", a.stop)
 	private.HandleFunc("POST /update", a.update)
@@ -184,6 +192,29 @@ func (a *App) render(w http.ResponseWriter, code int, name string, data any) {
 	page.WriteTo(w)
 }
 
+// Nav is the sidebar. Current is "games", "monitoring", a game after "game:", or nothing.
+type Nav struct {
+	Current string
+	Games   []string
+}
+
+func (a *App) nav(current string) Nav {
+	nav := Nav{Current: current}
+	if names := a.gameNames.Load(); names != nil {
+		nav.Games = *names
+	}
+	return nav
+}
+
+type ErrorPage struct {
+	Nav  Nav
+	Text string
+}
+
+func (a *App) renderError(w http.ResponseWriter, code int, text string) {
+	a.render(w, code, "error", ErrorPage{a.nav(""), text})
+}
+
 func (a *App) snapshot(ctx context.Context) (nserv.Snapshot, error) {
 	a.statusMu.Lock()
 	defer a.statusMu.Unlock()
@@ -197,6 +228,11 @@ func (a *App) snapshot(ctx context.Context) (nserv.Snapshot, error) {
 		return snap, err
 	}
 	a.status, a.statusAt = snap, time.Now()
+	names := make([]string, len(snap.Games))
+	for i, game := range snap.Games {
+		names[i] = game.Name
+	}
+	a.gameNames.Store(&names)
 	return snap, nil
 }
 

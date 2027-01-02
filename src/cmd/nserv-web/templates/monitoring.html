@@ -1,0 +1,40 @@
+{{define "monitoring"}}{{template "head" "Monitoring"}}
+<body>
+{{template "sidebar" .Nav}}
+<main class="wide">
+<h1>Monitoring</h1>
+{{template "charts" .}}
+</main>
+<script src="/static/monitoring.js?v={{assets}}"></script>
+</body>
+</html>{{end}}
+
+{{define "charts"}}<div id="charts" hx-get="/monitoring?range={{.Range}}" hx-trigger="every 10s" hx-target="this" hx-swap="outerHTML">
+<nav class="tabs" aria-label="Period">
+{{range .Ranges}}<a href="/monitoring?range={{.Name}}"{{if eq .Name $.Range}} aria-current="page"{{end}}>{{.Name}}</a>
+{{end}}</nav>
+<p class="muted">Measured every 5 seconds. The charts show the highest value of each moment. The history covers 24 hours and is lost when the interface restarts.</p>
+{{with .Cores}}<section class="cores" aria-label="Load of each core">
+{{range .}}<label><span>Core {{.Number}}</span><meter min="0" max="100" value="{{printf "%.0f" .Load}}"></meter><span class="value">{{.Text}}</span></label>
+{{end}}</section>{{end}}
+{{range .Groups}}<section>
+<h2>{{.Title}}</h2>
+<div class="charts">
+{{range .Charts}}{{template "chart" .}}
+{{end}}</div>
+</section>
+{{end}}</div>{{end}}
+
+{{define "chart"}}<article class="chart">
+<div class="row"><h3>{{.Title}}</h3><strong>{{.Now}}</strong></div>
+{{if .Labels}}<p class="muted">{{with .Max}}Max {{.}}{{end}}{{if .Failures}}{{if .Max}} · {{end}}{{.Failures}} without answer{{end}}</p>
+<div class="plot" data-labels="{{.Labels}}" tabindex="0">
+<svg viewBox="0 0 {{.Width}} 100" preserveAspectRatio="none" role="img" aria-label="{{.Title}}, from {{.From}} to {{.To}}">
+<path class="fails" d="{{.Fails}}"/><path class="line" d="{{.Line}}"/>
+</svg>
+<span class="top">{{.Top}}</span>
+</div>
+<div class="axis"><span>{{.From}}</span><span>{{.To}}</span></div>
+{{else}}<p class="muted">No data.</p>{{end}}
+<p class="muted">{{.Help}}</p>
+</article>{{end}}

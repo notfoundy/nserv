@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <meta name="robots" content="noindex">
 <meta name="htmx-config" content='{"includeIndicatorStyles":false,"allowEval":false,"historyCacheSize":0}'>
@@ -12,8 +12,13 @@
 <script src="/static/htmx.min.js?v={{assets}}" defer></script>
 </head>{{end}}
 
-{{define "topbar"}}<header class="topbar">
+{{define "sidebar"}}<header class="sidebar">
 <a class="brand" href="/">nserv</a>
+<nav aria-label="Main">
+<a href="/"{{if eq .Current "games"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10a5 5 0 0 1 5 5v2a3.5 3.5 0 0 1-6.5 1.8L15 15H9l-.5.8A3.5 3.5 0 0 1 2 14v-2a5 5 0 0 1 5-5zM8 9.5v3M6.5 11h3M16 11h.01"/></svg>Games</a>
+{{range .Games}}<a class="sub" href="/games/{{.}}"{{if eq $.Current (print "game:" .)}} aria-current="page"{{end}}>{{title .}}</a>
+{{end}}<a href="/monitoring"{{if eq .Current "monitoring"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg>Monitoring</a>
+</nav>
 <form method="post" action="/logout"><button class="quiet">Log out</button></form>
 </header>{{end}}
 
@@ -21,10 +26,10 @@
 
 {{define "error"}}{{template "head" ""}}
 <body>
-{{template "topbar"}}
+{{template "sidebar" .Nav}}
 <main>
 <h1>Something went wrong</h1>
-<p>{{.}}</p>
+<p>{{.Text}}</p>
 <p><a href="/">Back to the games</a></p>
 </main>
 </body>

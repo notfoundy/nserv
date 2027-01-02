@@ -46,6 +46,10 @@ func run() error {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if address := cmp.Or(os.Getenv("MONITOR_ADDR"), "1.1.1.1:443"); address != "off" {
+		app.metrics.PingAddress = address
+	}
+	go app.metrics.Run(ctx)
 	go func() {
 		<-ctx.Done()
 		timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)

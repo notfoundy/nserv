@@ -1,8 +1,7 @@
 {{define "game"}}{{template "head" .Game}}
 <body>
-{{template "topbar"}}
+{{template "sidebar" .Nav}}
 <main>
-<p class="back"><a href="/">← Games</a></p>
 <h1>{{title .Game}}</h1>
 {{template "live" .Live}}
 <nav class="tabs" aria-label="Sections">

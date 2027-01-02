@@ -122,7 +122,7 @@ func (s *site) called(command string) bool {
 
 func TestEverythingNeedsALogin(t *testing.T) {
 	s := newSite(t)
-	for _, target := range []string{"GET /", "GET /live", "GET /games/palworld/saves", "POST /stop",
+	for _, target := range []string{"GET /", "GET /live", "GET /monitoring", "GET /games/palworld/saves", "POST /stop",
 		"GET /games/palworld/saves/default/export", "POST /games/palworld/saves/import"} {
 		method, path, _ := strings.Cut(target, " ")
 		r, _ := http.NewRequest(method, s.server.URL+path, nil)
@@ -229,6 +229,9 @@ func TestPages(t *testing.T) {
 		{"/nothing", 404, nil},
 		{"/static/htmx.min.js", 200, nil},
 		{"/static/login.js", 200, nil},
+		{"/static/monitoring.js", 200, nil},
+		{"/monitoring", 200, []string{"Busiest thread", "No data.", `href="/games/palworld"`}},
+		{"/monitoring?range=nothing", 200, []string{`range=15m" aria-current="page"`}},
 	} {
 		response, body := s.do("GET", test.path, nil, nil)
 		if response.StatusCode != test.code {

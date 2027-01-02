@@ -27,6 +27,7 @@ type Game struct {
 	State    string `json:"state"`
 	Health   string `json:"health"`
 	Restarts int    `json:"restarts"`
+	PID      int    `json:"pid"` // main process of the container, 0 if it does not run
 }
 
 // Snapshot is the output of "nserv status --json".

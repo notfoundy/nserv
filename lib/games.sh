@@ -59,15 +59,16 @@ switch_can_finish() {
 
 # JSON fields for one game. With several containers, the one in the worst shape wins.
 game_state() {
-    local ids id line status restarts health
-    local game_status=absent game_health=none total=0
+    local ids id line status restarts pid health
+    local game_status=absent game_health=none total=0 game_pid=0
     ids="$(engine ps --all --quiet --filter "label=com.docker.compose.project=game-$1")" || return 1
     for id in $ids; do
         line="$(engine inspect --format \
-            '{{.State.Status}} {{.RestartCount}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \
+            '{{.State.Status}} {{.RestartCount}} {{.State.Pid}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \
             "$id")" || return 1
-        read -r status restarts health <<<"$line"
+        read -r status restarts pid health <<<"$line"
         total=$((total + restarts))
+        [[ "$game_pid" != 0 ]] || game_pid="${pid:-0}"
         if [[ "$game_status" == absent || "$status" != running ]]; then game_status="$status"; fi
         case "$health" in
             unhealthy) game_health=unhealthy ;;
@@ -75,7 +76,7 @@ game_state() {
             healthy) [[ "$game_health" != none ]] || game_health=healthy ;;
         esac
     done
-    printf '"state":"%s","health":"%s","restarts":%d' "$game_status" "$game_health" "$total"
+    printf '"state":"%s","health":"%s","restarts":%d,"pid":%d' "$game_status" "$game_health" "$total" "$game_pid"
 }
 
 # Sets GAME, read by lib/commands.sh.

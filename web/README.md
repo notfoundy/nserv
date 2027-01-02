@@ -6,6 +6,7 @@ running and `nserv` still works over SSH.
 - **Games**: see their state, start, stop, update.
 - **Saves**: load, create, import, rename, download, restore, delete.
 - **Logs**: see the last lines.
+- **Monitoring**: find out why a game lags, see [below](#monitoring).
 
 ## Install on the VPS
 
@@ -42,6 +43,31 @@ ssh -L 8090:localhost:8090 <user>@<VPS IP>
 
 To add a domain name later, run `./install.sh` again.
 
+## Monitoring
+
+The interface measures the VPS and the active game every 5 seconds, even when no page is open. The last
+24 hours are kept in memory: restarting the interface erases them. The charts show peaks, not averages,
+which hide the short ones.
+
+After a lag, look at what peaked at that time:
+
+| Peak                                    | Meaning                                                                  |
+| --------------------------------------- | ------------------------------------------------------------------------ |
+| Busiest thread near 100%                | The game is limited by the speed of one core, even if the average is low |
+| All cores near 100%                     | The VPS has too few cores                                                |
+| Steal                                   | The hosting provider gives the CPU to other customers                    |
+| Waiting for memory, swap                | The VPS lacks memory                                                     |
+| Waiting for the disk                    | The disk is too slow, often while the game saves                         |
+| Lost packets                            | The game is too busy to read what the players send                       |
+| Connection to the internet, or failures | The network of the hosting provider                                      |
+| Nothing                                 | Probably the connection of a player: ask if the others lag too           |
+
+"Answer to Steam" only exists for Enshrouded. The "Waiting for" charts need a kernel with PSI. The speed
+at which a game simulates its world (tick rate) is not measured.
+
+To time connections, the interface connects to `1.1.1.1` (Cloudflare) every 5 seconds: see `MONITOR_ADDR`
+below.
+
 ## Maintenance
 
 | Command            | Effect                                                                  |
@@ -66,6 +92,7 @@ In `/etc/nserv/web.env`. Run `systemctl --user restart nserv-web` after a change
 | -------------- | --------------------------------------------------------------------------------------- |
 | `WEB_PASSWORD` | Password, at least 12 characters. Changing it logs everyone out                         |
 | `WEB_ADDR`     | Listening address (`127.0.0.1:8090`). Then run `./install.sh` if there is a domain name |
+| `MONITOR_ADDR` | Address used to time connections (`1.1.1.1:443`), better without a name. `off` to disable |
 
 In `/etc/nserv/proxy.env`, `DOMAIN` and `ACME_EMAIL`. Run `./install.sh` after a change.
 
@@ -79,7 +106,7 @@ Traefik is the only way in.
 
 The code is in `src/cmd/nserv-web/`: only the Go standard library, and [htmx](https://htmx.org)
 2.0.11 (0BSD license) in `static/`. It only runs `nserv` commands, through `src/internal/nserv/`, which
-the Discord bot also uses.
+the Discord bot also uses. The measures are in `src/internal/metrics/`, which reads `/proc`.
 
 From `src/`, with Go 1.26:
 
