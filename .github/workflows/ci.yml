@@ -38,7 +38,7 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v7
       - name: Lint the scripts
-        run: shellcheck -x -a nserv install.sh systemd/*.sh tests/*.sh games/*/*.sh
+        run: shellcheck -x -a cli/nserv install.sh systemd/*.sh tests/*.sh games/*/*.sh
       - name: Test install.sh, "nserv bot" and "nserv web"
         run: tests/install_test.sh
       - name: Test "nserv update" and the nightly check

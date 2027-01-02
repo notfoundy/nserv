@@ -104,7 +104,7 @@ Traefik is the only way in.
 
 ## Development
 
-The code is in `src/cmd/nserv-web/`: only the Go standard library, and [htmx](https://htmx.org)
+The code only uses the Go standard library, and [htmx](https://htmx.org)
 2.0.11 (0BSD license) in `static/`. It only runs `nserv` commands, through `src/internal/nserv/`, which
 the Discord bot also uses. The measures are in `src/internal/metrics/`, which reads `/proc`.
 
@@ -115,4 +115,4 @@ go test ./...
 ../tests/install_test.sh
 ```
 
-Releases contain the bot and the interface: see [bot/README.md](../bot/README.md#development).
+Releases contain the bot and the interface: see [the README of the bot](../saba-chan/README.md#development).

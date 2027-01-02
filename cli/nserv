@@ -4,29 +4,29 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 
-# shellcheck source=lib/paths.sh
+# shellcheck source=cli/lib/paths.sh
 source "$ROOT/lib/paths.sh"
-# shellcheck source=lib/log.sh
+# shellcheck source=cli/lib/log.sh
 source "$ROOT/lib/log.sh"
-# shellcheck source=lib/state.sh
+# shellcheck source=cli/lib/state.sh
 source "$ROOT/lib/state.sh"
-# shellcheck source=lib/engine.sh
+# shellcheck source=cli/lib/engine.sh
 source "$ROOT/lib/engine.sh"
-# shellcheck source=lib/games.sh
+# shellcheck source=cli/lib/games.sh
 source "$ROOT/lib/games.sh"
-# shellcheck source=lib/backup.sh
+# shellcheck source=cli/lib/backup.sh
 source "$ROOT/lib/backup.sh"
-# shellcheck source=lib/saves.sh
+# shellcheck source=cli/lib/saves.sh
 source "$ROOT/lib/saves.sh"
-# shellcheck source=lib/commands.sh
+# shellcheck source=cli/lib/commands.sh
 source "$ROOT/lib/commands.sh"
-# shellcheck source=lib/systemd.sh
+# shellcheck source=cli/lib/systemd.sh
 source "$ROOT/lib/systemd.sh"
-# shellcheck source=lib/service.sh
+# shellcheck source=cli/lib/service.sh
 source "$ROOT/lib/service.sh"
-# shellcheck source=lib/bot.sh
+# shellcheck source=cli/lib/bot.sh
 source "$ROOT/lib/bot.sh"
-# shellcheck source=lib/web.sh
+# shellcheck source=cli/lib/web.sh
 source "$ROOT/lib/web.sh"
 
 usage() {

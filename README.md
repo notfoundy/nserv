@@ -142,11 +142,11 @@ systemctl --user disable --now nserv-update.timer  # stop updating at night
 ## Discord bot
 
 Saba-chan lets your friends check and switch games from Discord, and announces when a game is ready
-or crashes. It is optional: see [bot/README.md](bot/README.md).
+or crashes. It is optional: see [its README](src/cmd/saba-chan/README.md).
 
 ## Web interface
 
-Start games and manage their saves from a browser, over HTTPS or an SSH tunnel. It is optional: see [web/README.md](web/README.md).
+Start games and manage their saves from a browser, over HTTPS or an SSH tunnel. It is optional: see [its README](src/cmd/nserv-web/README.md).
 
 ## Adding a game
 

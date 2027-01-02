@@ -12,9 +12,9 @@ APP="$TMP/my & 100% app"
 ETC="$TMP/my & 100% etc"
 export NSERV_INSTALL_DIR="$APP" NSERV_CONFIG_DIR="$ETC" NSERV_DATA_DIR="$TMP/srv/data"
 export NSERV_BACKUP_DIR="$TMP/srv/backups" NSERV_STATE_DIR="$TMP/var"
-mkdir -p "$CLONE/bot" "$TMP/bin" "$TMP/release" "$TMP/config" "$TMP/link"
-cp -R "$REPO/nserv" "$REPO/install.sh" "$REPO/lib" "$REPO/systemd" "$REPO/proxy" "$REPO/games" "$CLONE/"
-cp "$REPO/bot/.env.example" "$CLONE/bot/"
+mkdir -p "$CLONE/src/cmd/saba-chan" "$TMP/bin" "$TMP/release" "$TMP/config" "$TMP/link"
+cp -R "$REPO/cli" "$REPO/install.sh" "$REPO/systemd" "$REPO/proxy" "$REPO/games" "$CLONE/"
+cp "$REPO/src/cmd/saba-chan/.env.example" "$CLONE/src/cmd/saba-chan/"
 
 export XDG_CONFIG_HOME="$TMP/config" RELEASE_URL="file://$TMP/release" PATH="$TMP/bin:$PATH"
 export NSERV_LINK="$TMP/link/nserv" BOT_BINARY="$APP/bin/saba-chan" CALLS="$TMP/calls"
@@ -40,7 +40,7 @@ release() {
     (cd "$TMP/release" && sha256sum ./*-linux-* | sed 's, \./, ,' >checksums.txt)
 }
 
-nserv() { "$CLONE/nserv" bot "$@" >"$TMP/out" 2>&1; }
+nserv() { "$CLONE/cli/nserv" bot "$@" >"$TMP/out" 2>&1; }
 
 run_install() { "$CLONE/install.sh" >"$TMP/out" 2>&1; }
 

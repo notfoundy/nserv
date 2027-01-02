@@ -6,20 +6,20 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")" && pwd)"
 NSERV_LINK="${NSERV_LINK:-/usr/local/bin/nserv}"
 
-# shellcheck source=lib/paths.sh
-source "$ROOT/lib/paths.sh"
-# shellcheck source=lib/log.sh
-source "$ROOT/lib/log.sh"
-# shellcheck source=lib/engine.sh
-source "$ROOT/lib/engine.sh"
-# shellcheck source=lib/games.sh
-source "$ROOT/lib/games.sh"
-# shellcheck source=lib/systemd.sh
-source "$ROOT/lib/systemd.sh"
-# shellcheck source=lib/service.sh
-source "$ROOT/lib/service.sh"
-# shellcheck source=lib/web.sh
-source "$ROOT/lib/web.sh"
+# shellcheck source=cli/lib/paths.sh
+source "$ROOT/cli/lib/paths.sh"
+# shellcheck source=cli/lib/log.sh
+source "$ROOT/cli/lib/log.sh"
+# shellcheck source=cli/lib/engine.sh
+source "$ROOT/cli/lib/engine.sh"
+# shellcheck source=cli/lib/games.sh
+source "$ROOT/cli/lib/games.sh"
+# shellcheck source=cli/lib/systemd.sh
+source "$ROOT/cli/lib/systemd.sh"
+# shellcheck source=cli/lib/service.sh
+source "$ROOT/cli/lib/service.sh"
+# shellcheck source=cli/lib/web.sh
+source "$ROOT/cli/lib/web.sh"
 
 as_root() {
     if [[ "$(id -u)" -eq 0 ]]; then "$@"; else sudo "$@"; fi
@@ -111,9 +111,7 @@ deploy() {
     info "Installing nserv in $INSTALL_DIR"
     rm -rf "$new" "$old"
     mkdir "$new" "$old"
-    for item in nserv lib games proxy systemd; do
-        cp -R "$ROOT/$item" "$new/"
-    done
+    cp -R "$ROOT"/cli/{nserv,lib} "$ROOT"/{games,proxy,systemd} "$new/"
     # Passwords only belong in $CONFIG_DIR.
     find "$new" -name .env -delete
     for item in nserv lib games proxy systemd; do
@@ -163,19 +161,19 @@ install_service() {
 }
 
 install_bot() {
-    install_service bot saba-chan "Install the Discord bot (see bot/README.md)?" || return 0
+    install_service bot saba-chan "Install the Discord bot (see src/cmd/saba-chan/README.md)?" || return 0
     info "Saba-chan is running."
 }
 
 # Only asks for what is missing, so the configuration survives a new install.
 configure_bot() {
-    [[ -f "$CONFIG_DIR/bot.env" ]] || install -m 600 "$ROOT/bot/.env.example" "$CONFIG_DIR/bot.env"
+    [[ -f "$CONFIG_DIR/bot.env" ]] || install -m 600 "$ROOT/src/cmd/saba-chan/.env.example" "$CONFIG_DIR/bot.env"
     ask_setting bot DISCORD_TOKEN "Bot token (hidden)" '^[A-Za-z0-9._-]+$' --silent
     ask_setting bot CHANNEL_ID "Channel ID (one per Discord server, separated by commas)" '^[0-9]+(,[0-9]+)*$'
 }
 
 install_web() {
-    install_service web nserv-web "Install the web interface (see web/README.md)?" || return 0
+    install_service web nserv-web "Install the web interface (see src/cmd/nserv-web/README.md)?" || return 0
     if [[ -f "$CONFIG_DIR/proxy.env" ]] || configure_proxy; then
         ask_setting proxy ACME_EMAIL "E-mail for Let's Encrypt, in case of a problem with the certificate" \
             '^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$'

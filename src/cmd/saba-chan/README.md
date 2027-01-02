@@ -86,7 +86,7 @@ commands stay visible there but no longer answer.
 
 ## Development
 
-The code is in `src/cmd/saba-chan/`. Everything the bot says is in its `locales/` folder, one file per language, read with
+Everything the bot says is in its `locales/` folder, one file per language, read with
 [go-i18n](https://github.com/nicksnyder/go-i18n). Numbered keys (`event.ready.1`, `event.ready.2`)
 are variants, picked at random. `chatter.go` decides when the `chatter.*` remarks apply.
 

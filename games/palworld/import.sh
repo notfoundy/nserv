@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run by "nserv save import", see import_archive in lib/backup.sh: the current folder holds the received
+# Run by "nserv save import", see import_archive in cli/lib/backup.sh: the current folder holds the received
 # files, and OUT the ones already in the layout of backup-paths. Puts the others there.
 set -eu
 

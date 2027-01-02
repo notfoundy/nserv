@@ -1,4 +1,4 @@
-// nserv-web is a web interface that drives nserv. See web/README.md.
+// nserv-web is a web interface that drives nserv. See README.md.
 package main
 
 import (
