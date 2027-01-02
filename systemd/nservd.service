@@ -1,0 +1,14 @@
+# systemd user unit, installed by ./install.sh, which fills in the paths.
+[Unit]
+Description=Follows the nserv games for the bot and the web interface
+
+[Service]
+Type=notify
+WorkingDirectory=@STATE@
+Environment="NSERV_INSTALL_DIR=@INSTALL@" "NSERV_STATE_DIR=@STATE@"
+ExecStart="@INSTALL@/bin/nservd"
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,5 @@
+# The name shown to people.
+label = "Palworld"
+
+[players]
+limit_setting = "PLAYERS"

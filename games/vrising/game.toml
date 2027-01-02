@@ -1,0 +1,5 @@
+# The name shown to people.
+label = "V Rising"
+
+[players]
+steam_port = 9877

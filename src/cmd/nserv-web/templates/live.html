@@ -16,7 +16,7 @@
 {{with .Error}}<section class="failure" id="unavailable" hx-preserve role="alert">
 <div class="row">{{template "alert-icon"}}<strong>{{.}}</strong></div>
 <p>To find out why, run this on the server:</p>
-{{template "command" "nserv status"}}
+{{template "command" "nserv daemon status"}}
 </section>{{end}}
 {{with .Operation}}{{if .Error}}<section class="failure" id="failure-{{.ID}}" hx-preserve role="alert">
 <div class="row">{{template "alert-icon"}}<strong>{{.Label}} failed</strong><button class="quiet" hx-post="/dismiss?page={{$page}}">Dismiss</button></div>

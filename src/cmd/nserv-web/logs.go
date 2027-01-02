@@ -73,7 +73,7 @@ func logPosition(query url.Values) *LogPosition {
 	return &LogPosition{since, skip, count}
 }
 
-// parseLogs reads the output of "nserv logs --timestamps". It returns nil if nothing changed since from.
+// parseLogs reads the lines given by nservd. It returns nil if nothing changed since from.
 func parseLogs(output string, from *LogPosition) *Logs {
 	var lines []LogLine
 	for text := range strings.Lines(output) {

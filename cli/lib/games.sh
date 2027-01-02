@@ -18,16 +18,10 @@ require_game() {
 
 # check_game_info <folder>: what people see of a game, next to its compose.yml.
 check_game_info() {
-    local label=""
-    [[ ! -f "$1/label" ]] || label="$(cat "$1/label")"
-    [[ -n "$label" && "$label" != *[[:cntrl:]]* ]] || die "Missing or invalid label, one line of text: $1/label"
+    grep -qsE '^label = ".+"$' "$1/game.toml" || die "Missing label: $1/game.toml"
     [[ -s "$1/icon.jpg" ]] || die "Missing icon: $1/icon.jpg"
     [[ -s "$1/cover.jpg" ]] || die "Missing cover: $1/cover.jpg"
 }
-
-game_label() { cat "$INSTALL_DIR/games/$1/label"; }
-game_icon() { echo "$INSTALL_DIR/games/$1/icon.jpg"; }
-game_cover() { echo "$INSTALL_DIR/games/$1/cover.jpg"; }
 
 running_games() {
     local running game
@@ -69,30 +63,6 @@ load_others() {
 switch_can_finish() {
     [[ "$OPERATION" == switch ]] && is_running "$TARGET" &&
         { [[ "$TARGET" == "$WANTED" ]] || ! is_running "$WANTED"; }
-}
-
-# JSON fields for one game. With several containers, the one in the worst shape wins.
-game_state() {
-    local ids id line status restarts pid started health
-    local game_status=absent game_health=none total=0 game_pid=0 game_started=null
-    ids="$(engine ps --all --quiet --filter "label=com.docker.compose.project=game-$1")" || return 1
-    for id in $ids; do
-        line="$(engine inspect --format \
-            '{{.State.Status}} {{.RestartCount}} {{.State.Pid}} {{json .State.StartedAt}} {{if .State.Health}}{{.State.Health.Status}}{{end}}' \
-            "$id")" || return 1
-        read -r status restarts pid started health <<<"$line"
-        total=$((total + restarts))
-        [[ "$game_pid" != 0 ]] || game_pid="${pid:-0}"
-        if [[ "$game_started" == null && "$started" =~ ^\"[0-9T:.Z+-]+\"$ ]]; then game_started="$started"; fi
-        if [[ "$game_status" == absent || "$status" != running ]]; then game_status="$status"; fi
-        case "$health" in
-            unhealthy) game_health=unhealthy ;;
-            starting) [[ "$game_health" == unhealthy ]] || game_health=starting ;;
-            healthy) [[ "$game_health" != none ]] || game_health=healthy ;;
-        esac
-    done
-    printf '"state":"%s","health":"%s","restarts":%d,"pid":%d,"started":%s' \
-        "$game_status" "$game_health" "$total" "$game_pid" "$game_started"
 }
 
 # Sets GAME, read by lib/commands.sh.

@@ -1,4 +1,4 @@
-// Package nserv drives the nserv command.
+// Package nserv talks to nserv: nservd for the state of the games, the nserv command for the operations.
 package nserv
 
 import (
@@ -8,6 +8,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -18,7 +21,8 @@ import (
 	"time"
 )
 
-const statusTimeout = 20 * time.Second
+// Every answer of nservd comes from the container engine, which has its own limit.
+const statusTimeout = 25 * time.Second
 
 var ErrBusy = errors.New("another operation is already running")
 
@@ -33,13 +37,37 @@ type Game struct {
 	PID      int    `json:"pid"` // main process of the container, 0 if it does not run
 	// Started is the last start of the container, zero if unknown.
 	Started time.Time `json:"started"`
+	// QueryPort answers the Steam server browser, 0 if the game has none.
+	QueryPort int `json:"query_port,omitempty"`
+	// Stats is nil if the game does not run.
+	Stats *Stats `json:"stats,omitempty"`
 }
 
-// Snapshot is the output of "nserv status --json".
+// Stats is what a game tells about itself. A nil number is unknown.
+type Stats struct {
+	Players *int     `json:"players"`
+	Max     *int     `json:"max"`
+	Extra   []Figure `json:"extra,omitempty"`
+}
+
+// Figure is a figure of one game only, such as the day of its world.
+type Figure struct {
+	Title string `json:"title"`
+	Value string `json:"value"`
+}
+
+// Operation is a command that changes something. Without Snapshot.Busy, it was interrupted.
+type Operation struct {
+	Name string `json:"name"`
+	Game string `json:"game"`
+}
+
+// Snapshot is the state of all the games, as given by nservd.
 type Snapshot struct {
-	Busy       bool   `json:"busy"`
-	ActiveName string `json:"active"`
-	Games      []Game `json:"games"`
+	Busy       bool       `json:"busy"`
+	ActiveName string     `json:"active"`
+	Operation  *Operation `json:"operation"`
+	Games      []Game     `json:"games"`
 }
 
 func (s Snapshot) Find(name string) (Game, bool) {
@@ -54,12 +82,16 @@ func (s Snapshot) Find(name string) (Game, bool) {
 // Active returns the game nserv acts on, which may have crashed.
 func (s Snapshot) Active() (Game, bool) { return s.Find(s.ActiveName) }
 
-// Client runs the nserv command, one operation at a time.
+// Client reads the state from nservd, and runs the nserv command for the operations, one at a time.
 type Client struct {
 	Path    string
 	LogPath string
+	Socket  string
 	running sync.Mutex
 }
+
+// SocketName is in the state folder, which only the user of nserv can open.
+const SocketName = "nservd.sock"
 
 // NewClient uses the paths given by the systemd unit, or the ones of ./install.sh. It returns the folder where
 // the program can write.
@@ -71,25 +103,89 @@ func NewClient(program string) (client *Client, stateDir string, err error) {
 			return nil, "", fmt.Errorf("nserv is not installed, run ./install.sh: %w", err)
 		}
 	}
-	return &Client{Path: path, LogPath: filepath.Join(stateDir, program+".log")}, stateDir, nil
+	return &Client{
+		Path:    path,
+		LogPath: filepath.Join(stateDir, program+".log"),
+		Socket:  filepath.Join(stateDir, SocketName),
+	}, stateDir, nil
+}
+
+// CheckDaemon fails if nservd does not listen.
+func (n *Client) CheckDaemon() error {
+	conn, err := net.Dial("unix", n.Socket)
+	if err != nil {
+		return daemonDown(err)
+	}
+	return conn.Close()
+}
+
+func daemonDown(err error) error {
+	return &OperationError{
+		Messages: []string{"nservd, the service that follows the games, does not answer."},
+		Hints:    []Hint{{"Restart it on the server:", "systemctl --user restart nservd"}},
+		Err:      err,
+	}
+}
+
+// get asks nservd. Its errors are OperationErrors.
+func (n *Client) get(ctx context.Context, path string) (*http.Response, error) {
+	client := http.Client{Transport: &http.Transport{
+		DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", n.Socket)
+		},
+	}}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://nservd"+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return nil, daemonDown(err)
+	}
+	if response.StatusCode != http.StatusOK {
+		defer response.Body.Close()
+		var failure struct{ Error string }
+		err := fmt.Errorf("nservd answers %s", response.Status)
+		if json.NewDecoder(response.Body).Decode(&failure) != nil || failure.Error == "" {
+			failure.Error = err.Error()
+		}
+		return nil, &OperationError{Messages: []string{failure.Error}, Err: err}
+	}
+	return response, nil
 }
 
 func (n *Client) Status(ctx context.Context) (Snapshot, error) {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
 	var snap Snapshot
-	var stderr strings.Builder
-	cmd := exec.CommandContext(ctx, n.Path, "status", "--json")
-	cmd.Stderr = &stderr
-	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
+	response, err := n.get(ctx, "/v1/status")
 	if err != nil {
-		return snap, fmt.Errorf("nserv status: %w: %s", err, strings.TrimSpace(stderr.String()))
+		return snap, err
 	}
-	if err := json.Unmarshal(out, &snap); err != nil {
-		return snap, fmt.Errorf("nserv status: %w", err)
+	defer response.Body.Close()
+	if err := json.NewDecoder(response.Body).Decode(&snap); err != nil {
+		return snap, fmt.Errorf("unexpected answer of nservd: %w", err)
 	}
 	return snap, nil
+}
+
+// Logs returns the lines of a game with their time, all of them if since is zero.
+func (n *Client) Logs(ctx context.Context, game string, since time.Time) (string, error) {
+	path := "/v1/games/" + url.PathEscape(game) + "/logs"
+	if !since.IsZero() {
+		path += "?since=" + url.QueryEscape(since.Format(time.RFC3339Nano))
+	}
+	response, err := n.get(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	defer response.Body.Close()
+	var logs strings.Builder
+	if _, err := io.Copy(&logs, response.Body); err != nil {
+		return "", &OperationError{Messages: []string{"The logs could not be read entirely."}, Err: err}
+	}
+	return logs.String(), nil
 }
 
 // Hint is a command that helps to fix an error. It holds paths of the server, not meant for a public channel.

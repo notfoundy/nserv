@@ -1,6 +1,8 @@
 # systemd user unit, installed by ./install.sh, which fills in the paths.
 [Unit]
 Description=Saba-chan, Discord bot for nserv
+Wants=nservd.service
+After=nservd.service
 
 [Service]
 Type=notify

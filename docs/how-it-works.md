@@ -15,6 +15,17 @@ If step 2 or 3 fails, or if you interrupt it, the old game is restarted. Wait fo
 The active game is the last one started by `nserv`, until `nserv stop`. It stays active if it crashes:
 `nserv switch` to the same game starts it again.
 
+## nservd
+
+This service follows the containers and the players, for the bot and the web interface. They ask it through
+`/var/lib/nserv/nservd.sock`, which only the user of `nserv` can open. It changes nothing: without it, the
+games keep running and the `nserv` commands still work, except `nserv status --json`.
+
+```sh
+nserv daemon status                # state and last messages
+systemctl --user restart nservd
+```
+
 ## Nightly update
 
 Every night at 5:00, in the time zone of the VPS, `nserv update` backs up, updates and restarts the active
@@ -49,4 +60,4 @@ The repo only holds the sources: a change has no effect until `./install.sh`.
 | `/etc/nserv/`           | Settings and passwords                                              |
 | `/srv/nserv/data/`      | Files of the games                                                  |
 | `/srv/nserv/backups/`   | Backups                                                             |
-| `/var/lib/nserv/`       | Active game, lock, output of the last operations                    |
+| `/var/lib/nserv/`       | Active game, lock, socket, output of the last operations            |

@@ -19,12 +19,14 @@ or `dnf`. Run it as the user who will run `nserv`, without `sudo`.
 
 ```sh
 git clone <repo-url> nserv && cd nserv
+git checkout <version>    # the latest one: git tag --sort=-version:refname | head -1
 ./install.sh
 ```
 
 It also offers the [Discord bot](docs/discord-bot.md) and the [web interface](docs/web.md).
 
-To update, run `git pull && ./install.sh`. Your settings are kept and the game is not restarted.
+To update everything, run `git fetch --tags`, then the last two commands again. Your settings are kept and the
+game is not restarted. To go back, do the same with the previous version.
 
 ## Start a game
 
@@ -56,7 +58,7 @@ After a change in the settings, run `nserv update`.
 | `nserv backup [game]`            | Back up without stopping                     |
 | `nserv restore <game> <archive>` | Go back to a backup                          |
 | `nserv save`                     | Manage the [saves](docs/saves.md)            |
-| `nserv bot`, `nserv web`         | Manage the Discord bot and the web interface |
+| `nserv bot`, `web`, `daemon`     | State and logs of the programs of `nserv`    |
 
 ## Learn more
 

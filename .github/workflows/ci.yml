@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   go:
-    name: Discord bot and web interface
+    name: nservd, Discord bot and web interface
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -39,7 +39,7 @@ jobs:
         uses: actions/checkout@v7
       - name: Lint the scripts
         run: shellcheck -x -a cli/nserv install.sh systemd/*.sh tests/*.sh games/*/*.sh
-      - name: Test install.sh, "nserv bot" and "nserv web"
+      - name: Test install.sh
         run: tests/install_test.sh
       - name: Test "nserv update" and the nightly check
         run: tests/update_test.sh

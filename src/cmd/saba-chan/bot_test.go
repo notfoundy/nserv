@@ -15,6 +15,7 @@ import (
 	"github.com/bwmarrin/discordgo"
 
 	"nserv/internal/nserv"
+	"nserv/internal/nserv/nservtest"
 )
 
 // fakeNserv records its arguments in calls, then runs body.
@@ -79,7 +80,7 @@ func member(roles ...string) *discordgo.Member {
 }
 
 func TestStatus(t *testing.T) {
-	n, _ := fakeNserv(t, `echo '{"busy":true,"active":"a","operation":null,"games":[{"name":"a","label":"Game A","state":"running","health":"healthy","restarts":2}]}'`)
+	n := &nserv.Client{Socket: nservtest.Status(t, `{"busy":true,"active":"a","operation":null,"games":[{"name":"a","label":"Game A","state":"running","health":"healthy","restarts":2}]}`)}
 	got, err := n.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -91,7 +92,7 @@ func TestStatus(t *testing.T) {
 		t.Errorf("unexpected active game: %+v", active)
 	}
 
-	n, _ = fakeNserv(t, "echo oops >&2; exit 1")
+	n = &nserv.Client{Socket: nservtest.Status(t, "")}
 	if _, err := n.Status(context.Background()); err == nil || !strings.Contains(err.Error(), "oops") {
 		t.Errorf("unexpected error: %v", err)
 	}
@@ -221,13 +222,13 @@ func TestFailureTextFitsInAMessage(t *testing.T) {
 }
 
 func TestNowText(t *testing.T) {
-	for _, tt := range []struct{ body, want string }{
-		{`echo '{"active":"a","games":[{"name":"a","label":"Game A","state":"running","health":"healthy"}]}'`,
+	for _, tt := range []struct{ status, want string }{
+		{`{"active":"a","games":[{"name":"a","label":"Game A","state":"running","health":"healthy"}]}`,
 			"Right now: <:game_a:1> **Game A**, 🟢 ready."},
-		{`echo '{"active":"","games":[{"name":"a","label":"Game A","state":"absent"}]}'`, "Right now: no game is active."},
-		{"exit 1", "I couldn't read the state of the servers. Details are in my logs."},
+		{`{"active":"","games":[{"name":"a","label":"Game A","state":"absent"}]}`, "Right now: no game is active."},
+		{"", "I couldn't read the state of the servers. Details are in my logs."},
 	} {
-		n, _ := fakeNserv(t, tt.body)
+		n := &nserv.Client{Socket: nservtest.Status(t, tt.status)}
 		bot, _ := testBot(t, Config{}, n)
 		if got := bot.nowText(); got != tt.want {
 			t.Errorf("got %q, want %q", got, tt.want)
@@ -275,10 +276,8 @@ func TestObserveRemarks(t *testing.T) {
 
 func TestSeveralServers(t *testing.T) {
 	const away = "20"
-	n, calls := fakeNserv(t, `case "$1" in
-status) echo '{"active":"a","games":[{"name":"a","label":"Game A","state":"running","health":"healthy"},{"name":"b","label":"Game B","state":"absent"}]}' ;;
-update) exit 1 ;;
-esac`)
+	n, calls := fakeNserv(t, `[ "$1" != update ]`)
+	n.Socket = nservtest.Status(t, `{"active":"a","games":[{"name":"a","label":"Game A","state":"running","health":"healthy"},{"name":"b","label":"Game B","state":"absent"}]}`)
 	bot, _ := testBot(t, Config{Channels: map[string]string{home: "1", away: "2"}}, n)
 	bot.now = func() time.Time { return time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC) }
 	requests := make(chan string, 20)

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"cmp"
 	"compress/gzip"
 	"context"
@@ -77,7 +76,7 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 	}
 	snap, err := a.snapshot(r.Context())
 	if err != nil {
-		live.Error = "The state of the games is unavailable."
+		live.Error = unavailable(err)
 		// The next refresh must still be about this game.
 		if last := a.lastKnown.Load(); last != nil {
 			if found, ok := last.Find(game); ok {
@@ -145,7 +144,7 @@ func (a *App) dismiss(w http.ResponseWriter, r *http.Request) {
 func (a *App) knownGame(w http.ResponseWriter, r *http.Request) (string, bool) {
 	snap, err := a.snapshot(r.Context())
 	if err != nil {
-		a.renderError(w, http.StatusServiceUnavailable, "The state of the games is unavailable.")
+		a.renderError(w, http.StatusServiceUnavailable, unavailable(err))
 		return "", false
 	}
 	game, ok := snap.Find(r.PathValue("game"))
@@ -214,18 +213,18 @@ func (a *App) renderTab(w http.ResponseWriter, r *http.Request, game, tab string
 			slices.SortFunc(save.Backups, func(x, y Backup) int { return int(y.Time - x.Time) })
 		}
 	case "logs":
-		var out bytes.Buffer
-		args := []string{"logs", game, "--no-follow", "--timestamps", "--tail", "all"}
 		var from *LogPosition
 		if isHTMX(r) {
 			from = logPosition(r.URL.Query())
 		}
+		var since time.Time
 		if from != nil {
 			// A bit earlier, because Podman leaves out the lines of that exact time.
-			args = append(args, "--since", from.Since.Add(-time.Millisecond).Format(time.RFC3339Nano))
+			since = from.Since.Add(-time.Millisecond)
 		}
-		if err = a.nserv.Run(r.Context(), nil, &out, args...); err == nil {
-			page.Logs = parseLogs(out.String(), from)
+		var out string
+		if out, err = a.nserv.Logs(r.Context(), game, since); err == nil {
+			page.Logs = parseLogs(out, from)
 		}
 	}
 	if err != nil {

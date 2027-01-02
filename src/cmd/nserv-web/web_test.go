@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"html"
 	"io"
 	"mime/multipart"
@@ -11,12 +12,14 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"nserv/internal/metrics"
 	"nserv/internal/nserv"
+	"nserv/internal/nserv/nservtest"
 )
 
 const testPassword = "correct horse battery"
@@ -25,25 +28,46 @@ const fakeNserv = `#!/bin/sh
 cd "$(dirname "$0")"
 echo "$*" >>calls
 case "$*" in
-"status --json") echo '{"busy":false,"active":"palworld","operation":null,"games":[
-	{"name":"palworld","label":"Pal & World","icon":"'"$PWD"'/icon.jpg","cover":"'"$PWD"'/cover.jpg","state":"running","health":"healthy","restarts":0,"started":"2027-01-01T10:00:00.5Z"},
-	{"name":"windrose","state":"absent","health":"none","restarts":0}]}' ;;
 "save list"*) echo '{"games":[{"name":"palworld","saves":[
 	{"id":"default","label":"main","active":true,"backups":[{"file":"20270101-050000.tar.gz","bytes":2048,"time":1798779600}]},
 	{"id":"0123abcd","label":"Léa <b> & \"co\" #2","active":false,"backups":[]}]}]}' ;;
 "save export palworld 0123abcd") echo "✗ The save of palworld is empty." >&2; exit 1 ;;
 "save export"*) echo archive ;;
 "save import"*) cat >import ;;
-"stats palworld --json") echo '{"players":1,"max":4,"extra":[{"title":"World","value":"Day 12 <b>"}]}' ;;
-"logs"*) echo "game-1  | 2027-01-02T11:10:52Z LogNet: Warning: <script>alert(1)</script>" ;;
 "stop") echo "» Stopping"; echo "✗ Cannot stop palworld." >&2
 	printf '→ See <why>:\n  $ nserv logs "a b"\n' >&2; exit 1 ;;
 "update") sleep 1 ;;
 esac
 `
 
+// fakeDaemon is nservd. What it says can change during a test.
+type fakeDaemon struct {
+	dir   string
+	stats string
+	down  bool
+	since []string // asked with the logs
+}
+
+func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	switch {
+	case d.down:
+		w.WriteHeader(http.StatusServiceUnavailable)
+		io.WriteString(w, `{"error":"Docker <is> down"}`)
+	case r.URL.Path == "/v1/status":
+		fmt.Fprintf(w, `{"busy":false,"active":"palworld","operation":null,"games":[
+			{"name":"palworld","label":"Pal & World","icon":"%[1]s/icon.jpg","cover":"%[1]s/cover.jpg","state":"running","health":"healthy","restarts":0,"started":"2027-01-01T10:00:00.5Z","stats":%[2]s},
+			{"name":"windrose","state":"absent","health":"none","restarts":0}]}`, d.dir, d.stats)
+	case r.URL.Path == "/v1/games/palworld/logs":
+		d.since = append(d.since, r.URL.Query().Get("since"))
+		io.WriteString(w, "2027-01-02T11:10:52Z LogNet: Warning: <script>alert(1)</script>\n")
+	default:
+		w.WriteHeader(http.StatusNotFound)
+	}
+}
+
 type site struct {
 	t      *testing.T
+	daemon *fakeDaemon
 	dir    string
 	server *httptest.Server
 	client *http.Client
@@ -57,7 +81,9 @@ func newSite(t *testing.T) *site {
 	if err := os.WriteFile(path, []byte(fakeNserv), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	app, err := NewApp(&nserv.Client{Path: path, LogPath: filepath.Join(dir, "log")}, NewAuth(testPassword), dir)
+	daemon := &fakeDaemon{dir: dir, stats: `{"players":null,"max":null}`}
+	client := &nserv.Client{Path: path, LogPath: filepath.Join(dir, "log"), Socket: nservtest.Serve(t, daemon)}
+	app, err := NewApp(client, NewAuth(testPassword), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,9 +91,9 @@ func newSite(t *testing.T) *site {
 	t.Cleanup(server.Close)
 	// Starts a background command that may outlive a test otherwise.
 	t.Cleanup(func() { waitOperation(t, app) })
-	client := server.Client()
-	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &site{t, dir, server, client, app}
+	browser := server.Client()
+	browser.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return &site{t, daemon, dir, server, browser, app}
 }
 
 func waitOperation(t *testing.T, app *App) {
@@ -273,7 +299,7 @@ func TestLogsRefresh(t *testing.T) {
 		return s.do("GET", path, nil, map[string]string{"HX-Request": "true"})
 	}
 	_, body := get("/games/palworld/logs")
-	if !s.called("logs palworld --no-follow --timestamps --tail all") {
+	if !slices.Equal(s.daemon.since, []string{""}) {
 		t.Error("not all the logs were asked")
 	}
 	next := regexp.MustCompile(`hx-get="([^"]+since=[^"]+)"`).FindStringSubmatch(body)
@@ -285,8 +311,8 @@ func TestLogsRefresh(t *testing.T) {
 	if response.Header.Get("HX-Reswap") != "none" || strings.Contains(body, "log-lines") {
 		t.Errorf("the same logs were sent again: %s", body)
 	}
-	if !s.called("logs palworld --no-follow --timestamps --tail all --since 2027-01-02T11:10:51.999Z") {
-		t.Errorf("got %s", s.file("calls"))
+	if !slices.Equal(s.daemon.since, []string{"", "2027-01-02T11:10:51.999Z"}) {
+		t.Errorf("got %q", s.daemon.since)
 	}
 	response, body = get(strings.Replace(path, "11:10:52", "11:10:50", 1))
 	if response.Header.Get("Logs-Restarted") != "true" || !strings.Contains(body, "alert(1)") {
@@ -297,12 +323,9 @@ func TestLogsRefresh(t *testing.T) {
 func TestGamePageWithoutState(t *testing.T) {
 	s := newSite(t)
 	s.do("GET", "/games/palworld/saves", nil, nil)
-	if err := os.WriteFile(filepath.Join(s.dir, "nserv"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	s.app.forgetSnapshot()
+	s.daemon.down = true
 	_, body := s.do("GET", "/live?game=palworld", nil, nil)
-	for _, want := range []string{"is unavailable", "<h1>Pal &amp; World</h1>", "/live?game=palworld"} {
+	for _, want := range []string{"is unavailable", "Docker &lt;is&gt; down", "nserv daemon status", "<h1>Pal &amp; World</h1>", "/live?game=palworld"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("%q is missing from %s", want, body)
 		}
@@ -447,17 +470,10 @@ func TestGameFigures(t *testing.T) {
 	}
 	// The game has not answered yet.
 	check("/games/palworld/saves", []string{"<dd>–</dd>", "Uptime", "Last backup", "<small>main</small>", "Processor", "42%"}, nil)
-	if err := s.app.readStats(t.Context()); err != nil {
-		t.Fatal(err)
-	}
+	s.daemon.stats = `{"players":1,"max":4,"extra":[{"title":"World","value":"Day 12 <b>"}]}`
 	check("/live?game=palworld", []string{"<dd>1 / 4</dd>", "Day 12 &lt;b&gt;"}, nil)
 	check("/live?game=windrose", nil, []string{"<dt>Players", "Uptime", "Processor"})
 	check("/live", []string{"Processor"}, []string{"<dt>"})
-
-	old := *s.app.stats.Load()
-	old.at = time.Now().Add(-2 * statsKeep)
-	s.app.stats.Store(&old)
-	check("/live?game=palworld", []string{"<dd>–</dd>"}, []string{"Day 12"})
 
 	s.app.forgetSaves()
 	before := strings.Count(s.file("calls"), "save list palworld")

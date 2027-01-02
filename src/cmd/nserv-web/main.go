@@ -33,6 +33,10 @@ func run() error {
 		return err
 	}
 
+	if err := client.CheckDaemon(); err != nil {
+		return err
+	}
+
 	app, err := NewApp(client, NewAuth(password), stateDir)
 	if err != nil {
 		return err
@@ -50,7 +54,6 @@ func run() error {
 		app.metrics.PingAddress = address
 	}
 	go app.metrics.Run(ctx)
-	go app.followStats(ctx)
 	go func() {
 		<-ctx.Done()
 		timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)

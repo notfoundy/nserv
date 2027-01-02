@@ -77,6 +77,22 @@ install_tools() {
         die "$ENGINE does not respond. Is it running, and is $(id -un) allowed to use it?"
 }
 
+# The programs come from the release of this version of the repo: they are made to work with its files.
+find_release() {
+    local tag
+    [[ -z "${RELEASE_URL:-}" ]] || return 0
+    if ! tag="$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null)"; then
+        err "This is not a published version of nserv."
+        # Without the trial versions, such as v1.0.0-rc1.
+        tag="$(git -C "$ROOT" tag --list 'v*' --sort=-version:refname 2>/dev/null |
+            awk '!/-/ && !found { print; found = 1 }')" || true
+        [[ -n "$tag" ]] || die "No version found. Run: git fetch --tags"
+        hint "Use the latest one:" "git checkout $tag && ./install.sh"
+        exit 1
+    fi
+    RELEASE_URL="https://github.com/notfoundy/nserv/releases/download/$tag"
+}
+
 # create_dir <path> <mode>: everything belongs to the user who runs nserv, so that only ./install.sh
 # needs sudo.
 create_dir() {
@@ -147,12 +163,20 @@ install_updates() {
     info "The active game will be updated every night at 5:00."
 }
 
+# Downloaded before anything is replaced, as the other programs need it.
+install_daemon() {
+    write_unit nservd.service
+    mv "$BIN_DIR/nservd.new" "$BIN_DIR/nservd"
+    systemctl --user --quiet enable nservd.service
+    service_restart nservd || die "nservd does not start, so the bot and the web interface cannot work."
+}
+
 # install_service <dir> <name> <question>: fails if the user does not want it. The function
 # configure_<dir> asks for the settings.
 install_service() {
     local binary="$BIN_DIR/$2"
     [[ -f "$UNIT_DIR/$2.service" ]] || confirm "$3" || return 1
-    service_download "$1" "$2"
+    service_download "$2"
     "configure_$1"
     write_unit "$2.service"
     mv "$binary.new" "$binary"
@@ -256,14 +280,17 @@ enable_linger() {
 [[ $# -eq 0 ]] || die "Usage: ./install.sh"
 require_systemd
 check_games
+find_release
 install_tools
 create_dirs
 lock
+service_download nservd
 deploy
 install_command
 exec 9>&-
 enable_linger
 install_updates
+install_daemon
 install_bot
 install_web
 info "Installation complete."

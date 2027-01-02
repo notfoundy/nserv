@@ -25,8 +25,6 @@ import (
 )
 
 const (
-	// Every open page asks for the state every few seconds: this spares the container engine.
-	statusCache  = 2 * time.Second
 	readTimeout  = time.Minute
 	writeTimeout = 15 * time.Minute
 	outputLines  = 12
@@ -57,17 +55,11 @@ type App struct {
 	assets    string // hash of the static files, so that browsers never mix two versions
 
 	metrics *metrics.Collector
-	// Apart from the state: the sidebar must not wait for the container engine.
+	// The sidebar must not wait for the container engine.
 	lastKnown atomic.Pointer[nserv.Snapshot]
-
-	statusMu sync.Mutex
-	status   nserv.Snapshot
-	statusAt time.Time
 
 	operationMu sync.Mutex
 	operation   Operation
-
-	stats atomic.Pointer[gameStats]
 
 	saveMu      sync.Mutex
 	activeSaves map[string]cachedSave
@@ -249,27 +241,19 @@ func (a *App) renderError(w http.ResponseWriter, code int, text string) {
 }
 
 func (a *App) snapshot(ctx context.Context) (nserv.Snapshot, error) {
-	a.statusMu.Lock()
-	defer a.statusMu.Unlock()
-	if time.Since(a.statusAt) < statusCache {
-		return a.status, nil
-	}
-	// The result is shared, so one visitor leaving must not cancel it.
-	snap, err := a.nserv.Status(context.WithoutCancel(ctx))
+	snap, err := a.nserv.Status(ctx)
 	if err != nil {
-		slog.Error("cannot read the state", "error", err)
+		if ctx.Err() == nil {
+			slog.Error("cannot read the state", "error", err)
+		}
 		return snap, err
 	}
-	a.status, a.statusAt = snap, time.Now()
 	a.lastKnown.Store(&snap)
 	return snap, nil
 }
 
-func (a *App) forgetSnapshot() {
-	a.statusMu.Lock()
-	a.statusAt = time.Time{}
-	a.statusMu.Unlock()
-}
+// unavailable tells why the state cannot be read.
+func unavailable(err error) string { return "The state of the games is unavailable. " + message(err) }
 
 // read runs a command that prints JSON.
 func (a *App) read(ctx context.Context, into any, args ...string) error {
@@ -295,7 +279,6 @@ func (a *App) start(label string, args ...string) error {
 	a.operationMu.Lock()
 	defer a.operationMu.Unlock()
 	err := a.nserv.Start(func(err error) {
-		a.forgetSnapshot()
 		a.forgetSaves()
 		a.operationMu.Lock()
 		defer a.operationMu.Unlock()
@@ -314,7 +297,6 @@ func (a *App) start(label string, args ...string) error {
 		return err
 	}
 	a.operation = Operation{Label: label, Running: true}
-	a.forgetSnapshot()
 	return nil
 }
 

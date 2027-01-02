@@ -1,0 +1,6 @@
+# The name shown to people.
+label = "RuneScape: Dragonwilds"
+
+[players]
+# The game has no known way to count its players.
+limit_setting = "MAX_PLAYERS"

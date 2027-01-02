@@ -4,13 +4,15 @@
 | -------------------- | --------------------------------------------------- |
 | `cli/`               | The `nserv` command, in Bash                        |
 | `games/<game>/`      | Definition of each game                             |
+| `src/cmd/nservd/`    | Service that follows the games, in Go               |
 | `src/cmd/saba-chan/` | Discord bot, in Go                                  |
 | `src/cmd/nserv-web/` | Web interface, in Go with [htmx](https://htmx.org)  |
-| `src/internal/`      | Go packages: running `nserv`, systemd, measures     |
+| `src/internal/`      | Go packages: games, containers, client of `nservd`… |
 | `proxy/`             | Traefik, for HTTPS                                  |
 | `systemd/`           | Services and nightly update                         |
 
-The bot and the web interface only run `nserv` commands: the logic stays in `cli/`.
+The bot and the web interface ask `nservd` for the state, the players and the logs, and run `nserv` commands
+for the operations. `cli/` is moving to Go step by step.
 
 ## Tests
 
@@ -25,7 +27,11 @@ tests/saves_test.sh
 
 ## Release
 
-Push a tag such as `v0.1.0`. GitHub Actions runs the tests, then publishes the bot and the web interface.
+Push a tag such as `v0.1.0`. GitHub Actions runs the tests, then publishes the programs. With a dash, such as
+`v0.1.0-rc1`, it is a trial version: `./install.sh` never suggests it.
+
+`./install.sh` only works on a tag, and downloads the programs of that release. To try others, give their
+folder, with a `checksums.txt`: `RELEASE_URL=file:///path ./install.sh`.
 
 ## Add a game
 
@@ -36,19 +42,18 @@ Create `games/<game>/`, then run `./install.sh`:
 | `compose.yml`  | Mounts `${GAME_DATA_DIR}` with `:z`, reads the settings from `${GAME_ENV_FILE}`    |
 | `.env.example` | Settings, without secrets                                                          |
 | `backup-paths` | Files of the save in the data folder, one path per line, without the configuration |
-| `label`        | Name shown to people, on one line                                                  |
+| `game.toml`    | Name shown to people, and where to find the players, see below                     |
 | `icon.jpg`     | Small square icon from the Steam library, 256 KiB at most, for the bot and the web |
 | `cover.jpg`    | Wide image from the Steam store, 460×215, shown by the web interface               |
-| `stats.sh`     | Optional: prints the players and a figure of the game, see below                   |
 | `import.sh`    | Optional: finds the save in an archive that `nserv` did not export                 |
 
 - Use the official image, with the `latest` tag if it contains the game. If there is none, pin another one by
   digest: the game must then update itself on startup.
 - Check that the right world is loaded after `nserv save new` and `nserv save use`.
-- `stats.sh` runs in the container with Bash, every 15 seconds. It prints
-  `{"players": 1, "max": 4, "extra": [{"title": "World", "value": "Day 12"}]}`, with `null` for an unknown
-  number. It must end within 10 seconds, and keep passwords out of the arguments of its commands. A game with a
-  Steam query port does not need it: add the port to `queryPorts` in `src/cmd/nserv-web/monitoring.go`.
+- `game.toml` has the `label`, then in `[players]`, `steam_port` if the game answers the Steam server browser, or
+  `limit_setting`, the variable of the container with the maximum number of players.
+- A game with its own API also needs `src/internal/games/<game>.go`, a line in `sources` in `games.go` next to
+  it, and a release. Keep passwords out of the arguments of its commands. Nothing else names a game.
 - Write `docs/games/<game>.md`, with the ports and the choice of image, and link it in the
   [README](../README.md).
 

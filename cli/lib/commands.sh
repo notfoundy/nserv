@@ -13,7 +13,7 @@ cmd_status() {
     local game
     case "${1:-}" in
         "") ;;
-        --json) status_json; return ;;
+        --json) daemon_status; return ;;
         *) die "Usage: nserv status [--json]" ;;
     esac
     load_active
@@ -36,43 +36,6 @@ cmd_status() {
             [[ "$OPERATION" != switch ]] || echo "Choose the game to run with: nserv switch <game>"
         fi
     fi
-}
-
-# Read by the Discord bot and the web interface. Includes stopped containers: "nserv stop" removes
-# them, so one that is still there but not running has crashed or was stopped by other means.
-status_json() {
-    local list game state label icon cover busy=false operation=null separator=""
-    if is_locked; then busy=true; fi
-    load_active
-    [[ -z "$OPERATION" ]] || operation="{\"name\":\"$OPERATION\",\"game\":\"$TARGET\"}"
-    list="$(games)"
-    printf '{"busy":%s,"active":"%s","operation":%s,"games":[' "$busy" "$WANTED" "$operation"
-    for game in $list; do
-        check_game_info "$INSTALL_DIR/games/$game"
-        label="$(json_escape "$(game_label "$game")")"
-        icon="$(json_escape "$(game_icon "$game")")"
-        cover="$(json_escape "$(game_cover "$game")")"
-        state="$(game_state "$game")" || die "Cannot inspect $game."
-        printf '%s{"name":"%s","label":"%s","icon":"%s","cover":"%s",%s}' \
-            "$separator" "$game" "$label" "$icon" "$cover" "$state"
-        separator=","
-    done
-    printf ']}\n'
-}
-
-# Read by the web interface. games/<game>/stats.sh knows how to ask the game, from inside its container.
-cmd_stats() {
-    [[ $# -eq 2 && "$2" == --json ]] || die "Usage: nserv stats <game> --json"
-    local script ids
-    require_game "$1"
-    script="$INSTALL_DIR/games/$1/stats.sh"
-    if [[ ! -f "$script" ]]; then
-        echo '{}'
-        return
-    fi
-    ids="$(engine ps --quiet --filter "label=com.docker.compose.project=game-$1")" || die "Cannot list containers."
-    [[ -n "$ids" ]] || die "$1 is not running."
-    engine exec "${ids%%$'\n'*}" bash -c "$(<"$script")" || die "$1 does not give its stats."
 }
 
 cmd_switch() {

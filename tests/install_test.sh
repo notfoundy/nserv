@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests install.sh, "nserv bot" and "nserv web" with a local release and a fake systemd. Usage: tests/install_test.sh
+# Tests install.sh with a local release and a fake systemd. Usage: tests/install_test.sh
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -36,11 +36,10 @@ release() {
     for arch in amd64 arm64; do
         echo "$1" >"$TMP/release/saba-chan-linux-$arch"
         echo "$1" >"$TMP/release/nserv-web-linux-$arch"
+        echo "$1" >"$TMP/release/nservd-linux-$arch"
     done
     (cd "$TMP/release" && sha256sum ./*-linux-* | sed 's, \./, ,' >checksums.txt)
 }
-
-nserv() { "$CLONE/cli/nserv" bot "$@" >"$TMP/out" 2>&1; }
 
 run_install() { "$CLONE/install.sh" >"$TMP/out" 2>&1; }
 
@@ -53,10 +52,11 @@ fail() {
 expect_binary() { [[ "$(cat "$BOT_BINARY")" == "$1" ]] || fail "$2"; }
 
 release v1
-if nserv update; then fail "update without install should fail"; fi
-
 run_install <<<n || fail "install without the bot"
 [[ ! -e "$BOT_BINARY" ]] || fail "bot installed without consent"
+[[ "$(cat "$APP/bin/nservd")" == v1 ]] || fail "nservd not installed"
+grep -q -- '--user restart nservd.service' "$CALLS" || fail "nservd not started"
+grep -qF "\"NSERV_INSTALL_DIR=${APP//%/%%}\"" "$TMP/config/systemd/user/nservd.service" || fail "wrong path in nservd.service"
 [[ "$(readlink "$NSERV_LINK")" == "$APP/nserv" ]] || fail "nserv not linked"
 grep -qxF "ExecStart=\"${APP//%/%%}/nserv\" update" "$TMP/config/systemd/user/nserv-update.service" ||
     fail "wrong path in the update unit"
@@ -74,27 +74,45 @@ grep -qxF "ExecStart=\"${APP//%/%%}/bin/saba-chan\"" "$TMP/config/systemd/user/s
 grep -q -- '--user --quiet enable saba-chan.service' "$CALLS" || fail "service not enabled"
 
 run_install </dev/null || fail "second install should not ask anything"
-nserv update || fail "update without a new version"
-grep -q "already up to date" "$TMP/out" || fail "should be up to date"
 
 release v2
-nserv update || fail "update"
+run_install </dev/null || fail "update"
 expect_binary v2 "update"
 
 release broken
-if nserv update; then fail "a broken version should fail"; fi
-expect_binary v2 "rollback"
-grep -q "the previous version is running" "$TMP/out" || fail "rollback message"
+if run_install </dev/null; then fail "a broken version should fail"; fi
+grep -q "saba-chan does not start" "$TMP/out" || fail "the failure is not reported"
 
+# A download that fails, or is not the expected one, must change nothing.
 release v3
-echo tampered >>"$TMP/release/saba-chan-linux-amd64"
-echo tampered >>"$TMP/release/saba-chan-linux-arm64"
-if nserv update; then fail "a wrong checksum should fail"; fi
-expect_binary v2 "wrong checksum"
-
+echo tampered >>"$TMP/release/nservd-linux-amd64"
+echo tampered >>"$TMP/release/nservd-linux-arm64"
+touch "$APP/games/untouched"
+if run_install </dev/null; then fail "a wrong checksum should fail"; fi
 rm "$TMP/release/checksums.txt"
-if nserv update; then fail "a missing checksum should fail"; fi
-expect_binary v2 "missing checksum"
+if run_install </dev/null; then fail "a missing checksum should fail"; fi
+[[ "$(cat "$APP/bin/nservd")" == broken && -e "$APP/games/untouched" ]] || fail "changed despite a wrong download"
+
+# The programs come from the version of the repo.
+git -C "$CLONE" init --quiet
+git -C "$CLONE" -c user.name=test -c user.email=test@example.com commit --quiet --allow-empty --message test
+unset RELEASE_URL
+if run_install </dev/null; then fail "installed without a version"; fi
+grep -q "git fetch --tags" "$TMP/out" || fail "the missing versions are not reported"
+git -C "$CLONE" tag v0.9.0
+git -C "$CLONE" tag v0.10.0
+git -C "$CLONE" tag v0.11.0-rc1
+git -C "$CLONE" -c user.name=test -c user.email=test@example.com commit --quiet --allow-empty --message test
+if run_install </dev/null; then fail "installed between two versions"; fi
+grep -qxF '  $ git checkout v0.10.0 && ./install.sh' "$TMP/out" || fail "the version to install is not given"
+git -C "$CLONE" tag v0.12.0
+# shellcheck disable=SC2016
+printf '#!/bin/sh\necho "$*" >>"$CALLS"; exit 1\n' >"$TMP/bin/curl"
+chmod +x "$TMP/bin/curl"
+if run_install </dev/null; then fail "the download should fail"; fi
+grep -q 'releases/download/v0.12.0/nservd-linux-' "$CALLS" || fail "not the release of the repo"
+rm "$TMP/bin/curl"
+export RELEASE_URL="file://$TMP/release"
 
 # The web interface, first without a domain name. The bot is already installed.
 release v4
@@ -117,9 +135,11 @@ grep -q 'https://nserv.example.com' "$TMP/out" || fail "address not shown"
 run_install </dev/null || fail "another install should not ask anything"
 
 release v5
-"$APP/nserv" web update >"$TMP/out" 2>&1 || fail "web update"
+run_install </dev/null || fail "web update"
 [[ "$(cat "$APP/bin/nserv-web")" == v5 ]] || fail "web update"
 grep -q 'nserv-proxy .* pull' "$CALLS" || fail "Traefik not updated"
+if "$APP/nserv" web update >"$TMP/out" 2>&1; then fail "nserv web update is gone"; fi
+grep -q 'install.sh' "$TMP/out" || fail "how to update is missing"
 
 # An update of the repo only applies after ./install.sh, which also removes what is gone.
 echo "# new" >>"$CLONE/systemd/saba-chan.service"
@@ -128,7 +148,7 @@ grep -qx "# new" "$TMP/config/systemd/user/saba-chan.service" && fail "the repo 
 run_install </dev/null || fail "redeployment"
 grep -qx "# new" "$TMP/config/systemd/user/saba-chan.service" || fail "the unit was not updated"
 [[ ! -e "$APP/games/gone" && ! -e "$APP/.new" && ! -e "$APP/.old" ]] || fail "leftovers of the previous version"
-for file in label icon.jpg cover.jpg; do
+for file in game.toml icon.jpg cover.jpg; do
     mv "$CLONE/games/palworld/$file" "$TMP/"
     touch "$APP/games/untouched"
     if run_install </dev/null; then fail "installed a game without $file"; fi
@@ -141,4 +161,4 @@ flock 5
 if run_install </dev/null; then fail "installed during another command"; fi
 exec 5>&-
 
-echo "install.sh, nserv bot and nserv web: all tests passed"
+echo "install.sh: all tests passed"

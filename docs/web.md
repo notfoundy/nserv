@@ -4,7 +4,7 @@ Start games, manage saves, read logs and find out why a game lags, from a browse
 
 ```
 browser ── HTTPS ──> Traefik ──┐
-                               ├──> nserv-web ──> nserv
+                               ├──> nserv-web ──> nserv, nservd
 browser ── SSH tunnel ─────────┘
 ```
 
@@ -39,7 +39,8 @@ Above the tabs of its page. The processor and the memory are the ones of the who
 | Satisfactory          | API of the server, with the tier and the tick rate. Needs `SERVERADMINPASSWORD`    |
 | Windrose, Dragonwilds | Unknown: only the limit is shown                                                   |
 
-`–` means that the game did not answer in the last minute, for example while it starts.
+`–` means that the game did not answer in the last minute, for example while it starts. `nserv daemon logs`
+tells why, such as a password refused by Satisfactory.
 
 ## Read the logs
 
@@ -71,11 +72,13 @@ the lag:
 
 ## Maintenance
 
-| Command            | Effect                                                                            |
-| ------------------ | --------------------------------------------------------------------------------- |
-| `nserv web update` | Install the latest release, or go back if it does not start. Also updates Traefik |
-| `nserv web status` | Show the state of the service                                                     |
-| `nserv web logs`   | Follow the logs                                                                   |
+| Command               | Effect                                                         |
+| --------------------- | -------------------------------------------------------------- |
+| `nserv web status`    | Show the state of the service                                  |
+| `nserv web logs`      | Follow the logs                                                |
+| `nserv daemon status` | Show why the state of the games, their players or logs is lost |
+
+`./install.sh` updates it with the rest of `nserv`, Traefik included.
 
 The output of the last operation is in `/var/lib/nserv/nserv-web.log`.
 

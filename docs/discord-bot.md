@@ -28,11 +28,12 @@ not respond, and white when it is stopped.
 
 ## Maintenance
 
-| Command            | Effect                                                      |
-| ------------------ | ----------------------------------------------------------- |
-| `nserv bot update` | Install the latest release, or go back if it does not start |
-| `nserv bot status` | Show the state of the service                               |
-| `nserv bot logs`   | Follow the logs                                             |
+| Command            | Effect                        |
+| ------------------ | ----------------------------- |
+| `nserv bot status` | Show the state of the service |
+| `nserv bot logs`   | Follow the logs               |
+
+`./install.sh` updates it with the rest of `nserv`.
 
 The output of the last operation is in `/var/lib/nserv/saba-chan.log`.
 
