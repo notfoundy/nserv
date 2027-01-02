@@ -12,8 +12,11 @@ detect_engine() {
     die "Neither 'docker compose' nor 'podman compose' is usable."
 }
 
+# Set to setsid when a Ctrl-C must not reach the engine any more.
+DETACH=()
+
 # Close the lock (fd 9) for child processes, otherwise conmon (podman) would keep holding it.
-engine() { "$ENGINE" "$@" 9>&-; }
+engine() { "${DETACH[@]}" "$ENGINE" "$@" 9>&-; }
 
 compose() {
     local game="$1"

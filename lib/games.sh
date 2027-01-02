@@ -50,6 +50,13 @@ load_others() {
     [[ -z "$WANTED" || "$WANTED" == "${1:-}" ]] || OTHERS+=("$WANTED")
 }
 
+# After an interrupted switch: the new game only starts once the previous one is stopped and backed up.
+# If it runs, people may already be playing on it.
+switch_can_finish() {
+    [[ "$OPERATION" == switch ]] && is_running "$TARGET" &&
+        { [[ "$TARGET" == "$WANTED" ]] || ! is_running "$WANTED"; }
+}
+
 # JSON fields for one game. With several containers, the one in the worst shape wins.
 game_state() {
     local ids id line status restarts health
@@ -116,9 +123,16 @@ remove_old_images() {
 }
 
 start_game() {
-    local game="$1" ids id state second
+    local game="$1" ids id state restarts second
+    local -A restarts_before=()
     info "Starting $game"
     mkdir -p "$DATA_DIR/$game"
+    # The game may already be running, with restarts that are not a failure of this start.
+    ids="$(compose "$game" ps --all --quiet)" || return 1
+    for id in $ids; do
+        state="$(engine inspect --format '{{.State.Status}} {{.RestartCount}}' "$id")" || return 1
+        restarts_before[$id]="${state##* }"
+    done
     compose "$game" up --detach || return 1
 
     # A container that crashes on startup is restarted in a loop, which "up" alone does not detect.
@@ -128,7 +142,8 @@ start_game() {
         [[ -n "$ids" ]] || return 1
         for id in $ids; do
             state="$(engine inspect --format '{{.State.Status}} {{.RestartCount}}' "$id")" || return 1
-            if [[ "$state" != "running 0" ]]; then
+            restarts="${state##* }"
+            if [[ "$state" != "running "* || "$restarts" -gt "${restarts_before[$id]:-0}" ]]; then
                 err "$game fails to start (state: $state). Last logs:"
                 compose "$game" logs --tail 30 >&2 || true
                 return 1

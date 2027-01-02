@@ -29,7 +29,12 @@ cmd_status() {
         echo "Started without nserv: $game"
     done
     if [[ -n "$OPERATION" ]]; then
-        if is_locked; then echo "In progress: $OPERATION $TARGET"; else echo "Interrupted: $OPERATION $TARGET"; fi
+        if is_locked; then
+            echo "In progress: $OPERATION $TARGET"
+        else
+            echo "Interrupted: $OPERATION $TARGET"
+            [[ "$OPERATION" != switch ]] || echo "Choose the game to run with: nserv switch <game>"
+        fi
     fi
 }
 
@@ -52,7 +57,7 @@ status_json() {
 
 cmd_switch() {
     [[ $# -eq 1 ]] || die "Usage: nserv switch <game>"
-    local target="$1" game previous=""
+    local target="$1" game
     require_game "$target"
     lock
     load_active
@@ -65,31 +70,44 @@ cmd_switch() {
         return
     fi
 
+    check_backup_paths
     prepare "$target"
+    [[ "$target" == "$TARGET" ]] || remove_unfinished
+    PREVIOUS=""
+    [[ ${#OTHERS[@]} -eq 0 ]] || PREVIOUS="${OTHERS[-1]}"
+    trap 'exit 130' INT TERM HUP PIPE
+    trap switch_interrupted EXIT
     begin_operation switch "$target"
     # The container of a crashed game is replaced: its restarts would count as a failed start.
     if [[ "$target" == "$WANTED" ]] && ! is_running "$target"; then
         stop_game "$target" || die "Cannot remove the stopped container of $target."
     fi
     for game in "${OTHERS[@]}"; do
-        previous="$game"
         if ! stop_game "$game" || ! backup_game "$game"; then
             rollback "$game"
         fi
         prune_backups "$game"
     done
 
-    if ! start_game "$target"; then
-        stop_game "$target" || true
-        rollback "$previous"
-    fi
+    start_game "$target" || rollback "$PREVIOUS"
     WANTED="$target"
     end_operation
     remove_old_images "$target"
     info "$target is running. Follow the startup with: nserv logs"
 }
 
+# The signals, and the errors that nobody handles, such as writing to a closed SSH session.
+switch_interrupted() {
+    $IN_OPERATION || return 0
+    trap '' INT TERM HUP PIPE
+    DETACH=(setsid)
+    exec >&2
+    err "Switch interrupted." || exec >/dev/null 2>&1
+    rollback "$PREVIOUS"
+}
+
 rollback() {
+    stop_game "$TARGET" || true
     if [[ -z "$1" ]]; then
         WANTED=""
         die "Startup failed, no game is active."
@@ -100,12 +118,48 @@ rollback() {
     die "Switch cancelled, $1 is active again."
 }
 
+# After a switch that could not go back by itself, because of a kill or a reboot. For the commands that
+# act on the active game: "switch" and "stop" already stop and back up both games. Needs load_active.
+repair_switch() {
+    [[ "$OPERATION" == switch ]] || return 0
+    if switch_can_finish && start_game "$TARGET"; then
+        info "The interrupted switch to $TARGET is now complete."
+        WANTED="$TARGET"
+    else
+        info "The last switch was interrupted, going back to ${WANTED:-no active game}"
+        if [[ -n "$TARGET" && "$TARGET" != "$WANTED" ]]; then
+            stop_game "$TARGET" || die "Cannot stop $TARGET."
+        fi
+        [[ -z "$WANTED" ]] || start_game "$WANTED" || die "$WANTED could not be restarted."
+    fi
+    end_operation
+    load_active
+}
+
+# The container of an interrupted switch can exist without running: load_others does not see it.
+remove_unfinished() {
+    [[ "$OPERATION" == switch && -n "$TARGET" && "$TARGET" != "$WANTED" ]] || return 0
+    is_running "$TARGET" || stop_game "$TARGET" || die "Cannot remove the container of $TARGET."
+}
+
+# A game that cannot be backed up must not be stopped. Needs load_others.
+check_backup_paths() {
+    local game
+    for game in "${OTHERS[@]}"; do load_backup_paths "$game"; done
+}
+
 cmd_stop() {
     local game
     lock
     load_active
     load_others
-    [[ ${#OTHERS[@]} -gt 0 ]] || { info "No active game."; return; }
+    check_backup_paths
+    remove_unfinished
+    if [[ ${#OTHERS[@]} -eq 0 ]]; then
+        [[ "$OPERATION" != switch ]] || end_operation
+        info "No active game."
+        return
+    fi
     ensure_helper
     for game in "${OTHERS[@]}"; do
         begin_operation stop "$game"
@@ -121,6 +175,7 @@ cmd_stop() {
 cmd_update() {
     lock
     load_active
+    repair_switch
     # Not an error: the nightly update also runs when no game is active.
     [[ -n "$WANTED" ]] || { info "No active game."; return; }
     GAME="$WANTED"
@@ -149,6 +204,8 @@ cmd_logs() {
 
 cmd_backup() {
     lock
+    load_active
+    repair_switch
     resolve_game "${1:-}"
     ensure_helper
     backup_game "$GAME" || exit 1
@@ -184,6 +241,7 @@ cmd_restore() {
     [[ -f "$archive" ]] || die "Archive not found in the active save, $SAVE: ${ARGS[1]}"
     gzip -t "$archive" || die "Corrupt archive: $archive"
     load_active
+    repair_switch
     ! is_active "$game" || was_active=true
     load_backup_paths "$game"
     ensure_helper

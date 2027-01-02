@@ -25,6 +25,7 @@ load_state() {
         err "The active game, $WANTED, is not installed any more."
         WANTED=""
     fi
+    [[ -f "$INSTALL_DIR/games/$TARGET/compose.yml" ]] || TARGET=""
 }
 
 # Needs the lock, and load_active before any change.

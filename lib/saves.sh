@@ -181,6 +181,7 @@ put_save() {
 replace_save() {
     local game="$1" target="$2" archive="$3" previous="$SAVE" previous_archive was_active=false
     load_active
+    repair_switch
     ! is_active "$game" || was_active=true
     load_backup_paths "$game"
     ensure_helper

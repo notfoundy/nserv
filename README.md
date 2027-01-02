@@ -56,7 +56,12 @@ belong to the user who ran it.
 | `nserv bot update`               | Update the Discord bot, see below           |
 | `nserv web update`               | Update the web interface, see below         |
 
-If a game crashes right after a `switch`, the previous one is restarted.
+If a game crashes right after a `switch`, the previous one is restarted. The same happens if the
+`switch` is interrupted, by Ctrl-C or a lost SSH connection: wait for the previous game to be back.
+
+After a reboot or a `kill -9` in the middle of a `switch`, the next `update`, `backup`, `restore`,
+`save use` or `save new` repairs it first: the new game is kept if it runs, otherwise the previous one
+is restarted. You can also choose with `nserv switch <game>` or `nserv stop`.
 
 The active game is the last one `nserv` started, until `nserv stop`. It stays active if it crashes:
 `switch` to the same game, or `update`, starts it again. `nserv status` also shows a command that was

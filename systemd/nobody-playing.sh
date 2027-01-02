@@ -36,6 +36,8 @@ received_packets() {
 
 detect_engine
 load_active
+# The update will keep this game.
+if switch_can_finish; then WANTED="$TARGET"; fi
 # Without a game there is nothing to disturb, nor if it crashed: the update starts it again.
 is_running "$WANTED" || exit 0
 
