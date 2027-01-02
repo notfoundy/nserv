@@ -234,7 +234,10 @@ func TestPages(t *testing.T) {
 		{"/games/nothing/cover", 404, nil},
 		{"/games/nothing/icon", 404, nil},
 		{"/games/palworld", 303, nil},
-		{"/games/palworld/saves", 200, []string{"In use", "1 backup<", "2 kB", "/games/palworld/saves/0123abcd/use", "<h2>Léa &lt;b&gt; &amp; &#34;co&#34; #2</h2>"}},
+		{"/games/palworld/saves", 200, []string{"<h1>Pal &amp; World</h1>", `src="/games/palworld/cover"`, `href="/games/palworld/backups"`,
+			"In use", "1 backup<", "/games/palworld/saves/0123abcd/use", "<h2>Léa &lt;b&gt; &amp; &#34;co&#34; #2</h2>"}},
+		{"/games/palworld/backups", 200, []string{"2 kB", "No backup yet.", "/games/palworld/saves/default/restore",
+			"/games/palworld/saves/default/export?backup=20270101-050000.tar.gz"}},
 		{"/games/palworld/logs", 200, []string{"&lt;script&gt;"}},
 		{"/games/windrose/nothing", 404, nil},
 		{"/games/--help/saves", 404, nil},
@@ -255,6 +258,21 @@ func TestPages(t *testing.T) {
 			if !strings.Contains(body, want) {
 				t.Errorf("%s: %q is missing from %s", test.path, want, body)
 			}
+		}
+	}
+}
+
+func TestGamePageWithoutState(t *testing.T) {
+	s := newSite(t)
+	s.do("GET", "/games/palworld/saves", nil, nil)
+	if err := os.WriteFile(filepath.Join(s.dir, "nserv"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.app.forgetSnapshot()
+	_, body := s.do("GET", "/live?game=palworld", nil, nil)
+	for _, want := range []string{"is unavailable", "<h1>Pal &amp; World</h1>", "/live?game=palworld"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%q is missing from %s", want, body)
 		}
 	}
 }

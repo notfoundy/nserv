@@ -1,11 +1,10 @@
 {{define "game"}}{{template "head" .Game}}
 <body>
 {{template "sidebar" .Nav}}
-<main>
-<h1>{{label .Game}}</h1>
+<main class="game">
 {{template "live" .Live}}
 <nav class="tabs" aria-label="Sections">
-{{range .Tabs}}<a href="/games/{{$.Game}}/{{.}}"{{if eq . $.Tab}} aria-current="page"{{end}}>{{title .}}</a>
+{{range .Tabs}}<a href="/games/{{$.Game}}/{{.}}"{{if eq . $.Tab}} aria-current="page"{{end}}>{{template "tab-icon" .}}{{title .}}</a>
 {{end}}</nav>
 {{template "tab" .}}
 </main>
@@ -13,32 +12,26 @@
 </body>
 </html>{{end}}
 
-{{define "tab"}}<section id="tab"{{if eq .Tab "saves"}} hx-get="/games/{{.Game}}/saves" hx-trigger="operation-done from:body"{{else if eq .Tab "logs"}} hx-get="/games/{{.Game}}/logs" hx-trigger="every 5s"{{end}} hx-target="this" hx-swap="outerHTML">
+{{define "tab-icon"}}<svg viewBox="0 0 24 24" aria-hidden="true">{{if eq . "saves"}}<path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 21v-7h10v7M7 3v5h8"/>{{else if eq . "backups"}}<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3.5 2"/>{{else}}<path d="M4 6h16M4 12h16M4 18h10"/>{{end}}</svg>{{end}}
+
+{{define "tab"}}<section id="tab"{{if eq .Tab "logs"}} hx-get="/games/{{.Game}}/logs" hx-trigger="every 5s"{{else}} hx-get="/games/{{.Game}}/{{.Tab}}" hx-trigger="operation-done from:body"{{end}} hx-target="this" hx-swap="outerHTML">
 {{template "notice" .Notice}}
 {{if .Error}}<p class="notice error" role="alert">{{.Error}}</p>
 {{else if eq .Tab "saves"}}{{template "saves" .}}
+{{else if eq .Tab "backups"}}{{template "backups" .}}
 {{else if eq .Tab "logs"}}{{template "logs" .}}{{end}}
 </section>{{end}}
 
-{{define "saves"}}{{range $save := .Saves}}<article class="save">
-<div class="row">
+{{define "saves"}}{{if .Saves}}<div class="cards">
+{{range .Saves}}<article class="card{{if .Active}} current{{end}}">
 <h2>{{.Label}}{{if .Active}} <span class="tag">In use</span>{{end}}</h2>
+<p class="muted">{{if .Backups}}<a href="/games/{{$.Game}}/backups#save-{{.ID}}">{{len .Backups}} backup{{if gt (len .Backups) 1}}s{{end}}</a>, last one: {{(index .Backups 0).Date}}{{else}}No backup yet.{{end}}</p>
 <div class="actions">
-{{if .Active}}<button hx-post="/games/{{$.Game}}/backup?page={{$.Game}}" hx-target="#live">Back up</button>
+{{if .Active}}{{template "backup-button" $.Game}}
 {{else}}<button hx-post="/games/{{$.Game}}/saves/{{.ID}}/use?page={{$.Game}}" hx-target="#live" hx-confirm="Load the save {{.Label}}? The current one is backed up first. If the game is running, it restarts.">Load</button>{{end}}
 <a class="button" href="/games/{{$.Game}}/saves/{{.ID}}/export">Download</a>
 {{if not .Active}}<button class="danger" hx-post="/games/{{$.Game}}/saves/{{.ID}}/delete?page={{$.Game}}" hx-target="#live" hx-confirm="Delete the save {{.Label}} and all its backups? This cannot be undone.">Delete</button>{{end}}
 </div>
-</div>
-{{if .Backups}}<details><summary>{{len .Backups}} backup{{if gt (len .Backups) 1}}s{{end}}</summary>
-<ul class="lines">
-{{range .Backups}}<li><span>{{.Date}}</span><span class="muted">{{.Size}}</span>
-<div class="actions">
-{{if $save.Active}}<button class="quiet" hx-post="/games/{{$.Game}}/saves/{{$save.ID}}/restore?page={{$.Game}}" name="backup" value="{{.File}}" hx-target="#live" hx-confirm="Go back to the backup of {{.Date}}? The current state is backed up first.">Restore</button>{{end}}
-<a class="button quiet" href="/games/{{$.Game}}/saves/{{$save.ID}}/export?backup={{.File}}">Download</a>
-</div></li>
-{{end}}</ul></details>
-{{else}}<p class="muted">No backup yet.</p>{{end}}
 <details><summary>Rename</summary>
 <form class="inline" hx-post="/games/{{$.Game}}/saves/{{.ID}}/rename">
 <input name="name" value="{{.Label}}" required maxlength="50" autocomplete="off" aria-label="New name of {{.Label}}">
@@ -46,21 +39,43 @@
 <p class="form-error" role="alert"></p>
 </form></details>
 </article>
-{{end}}
-<form class="inline" hx-post="/games/{{.Game}}/saves/new?page={{.Game}}" hx-target="#live" hx-confirm="Start a new world? The current save is backed up first. If the game is running, it restarts.">
+{{end}}</div>{{end}}
+<h2 class="group-title">Add a save</h2>
+<div class="cards">
+<form class="card inline" hx-post="/games/{{.Game}}/saves/new?page={{.Game}}" hx-target="#live" hx-confirm="Start a new world? The current save is backed up first. If the game is running, it restarts.">
 <label for="new-name">New save (empty world)</label>
 <input id="new-name" name="name" required maxlength="50" autocomplete="off" placeholder="Save name">
 <button>Create</button>
 <p class="form-error" role="alert"></p>
 </form>
-<form class="inline" hx-post="/games/{{.Game}}/saves/import" hx-encoding="multipart/form-data" hx-disabled-elt="find button">
+<form class="card inline" hx-post="/games/{{.Game}}/saves/import" hx-encoding="multipart/form-data" hx-disabled-elt="find button">
 <label for="import-name">Import a save</label>
 <input id="import-name" name="name" required maxlength="50" autocomplete="off" placeholder="Save name">
 <input type="file" name="file" accept=".zip,.gz" required aria-label="Save, as a .zip or .tar.gz file">
 <button>Import</button>
 <span class="sending muted">Sending…</span>
 <p class="form-error" role="alert"></p>
-</form>{{end}}
+</form>
+</div>{{end}}
+
+{{define "backup-button"}}<button hx-post="/games/{{.}}/backup?page={{.}}" hx-target="#live">Back up</button>{{end}}
+
+{{define "backups"}}{{range $save := .Saves}}<article class="card{{if .Active}} current{{end}}" id="save-{{.ID}}">
+<div class="row">
+<h2>{{.Label}}{{if .Active}} <span class="tag">In use</span>{{end}}</h2>
+{{if .Active}}{{template "backup-button" $.Game}}{{end}}
+</div>
+{{if .Backups}}{{if not .Active}}<p class="muted">Load this save to restore one of its backups.</p>{{end}}
+<ul class="lines">
+{{range .Backups}}<li><span>{{.Date}}</span><span class="muted">{{.Size}}</span>
+<div class="actions">
+{{if $save.Active}}<button hx-post="/games/{{$.Game}}/saves/{{$save.ID}}/restore?page={{$.Game}}" name="backup" value="{{.File}}" hx-target="#live" hx-confirm="Go back to the backup of {{.Date}}? The current state is backed up first.">Restore</button>{{end}}
+<a class="button quiet" href="/games/{{$.Game}}/saves/{{$save.ID}}/export?backup={{.File}}">Download</a>
+</div></li>
+{{end}}</ul>
+{{else}}<p class="muted">No backup yet.</p>{{end}}
+</article>
+{{else}}<p class="muted">No save yet.</p>{{end}}{{end}}
 
 {{define "form-error"}}{{.}}{{end}}
 

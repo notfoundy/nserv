@@ -22,7 +22,7 @@ body {
 }
 
 main { width: min(100% - 2.5rem, 46rem); margin-inline: auto; }
-main.wide, main.home { width: min(100% - 2.5rem, 72rem); }
+main.wide, main.home, main.game { width: min(100% - 2.5rem, 72rem); }
 main { padding-block: 2rem 5rem; }
 
 h1 { margin: 0 0 1.5rem; font-size: 1.75rem; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
@@ -61,7 +61,7 @@ body:not(.login) { display: grid; grid-template-columns: 16rem minmax(0, 1fr); m
 .sidebar nav a:hover { background: var(--surface); color: var(--text); }
 .sidebar nav [aria-current], .sidebar nav:has(.sub[hidden] [aria-current]) .group a { background: var(--surface); color: var(--accent); }
 .sidebar .sub [aria-current] { font-weight: 550; }
-.sidebar svg {
+.sidebar svg, .tabs svg {
     flex: none;
     width: 1.25rem;
     height: 1.25rem;
@@ -160,7 +160,7 @@ label { font-weight: 550; }
     font-weight: 550;
 }
 .hero .about { position: relative; margin-top: -2.5rem; padding: 1.25rem; }
-.hero h2 { margin: 0 0 1rem; font-size: 2.25rem; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
+.hero h1, .hero h2 { margin: 0 0 1rem; font-size: 2.25rem; line-height: 1.2; letter-spacing: -0.02em; text-wrap: balance; }
 .hero h2 a { text-decoration: none; }
 .hero h2 a:hover { text-decoration: underline; }
 .gauges { display: flex; flex-wrap: wrap; gap: 0.75rem 1.5rem; margin-bottom: 1.25rem; font-size: 0.875rem; text-decoration: none; }
@@ -228,11 +228,32 @@ summary { color: var(--muted); font-size: 0.875rem; cursor: pointer; }
 .tabs a:hover { color: var(--text); }
 .tabs [aria-current] { border-color: var(--accent); color: var(--text); font-weight: 550; }
 
-.save { padding-block: 1.25rem; border-bottom: 1px solid var(--line); }
-.save:first-of-type { padding-top: 0; }
-.save p { margin: 0.25rem 0 0; }
-.save details { margin-top: 0.5rem; }
-.save .inline { margin-top: 0.5rem; }
+.banner h1 { margin-bottom: 0.5rem; }
+.banner .actions { margin-top: 1rem; }
+/* Small screens keep the layout of the page "Games". Here, the image stays close to its real size. */
+@media (width > 48rem) {
+    .banner { display: grid; grid-template-columns: minmax(0, 22rem) minmax(0, 1fr); align-items: center; gap: 1.75rem; padding: 1.25rem; }
+    .banner .cover { border-radius: 0.5rem; mask-image: none; }
+    .banner .about { margin: 0; padding: 0; }
+}
+
+.game .tabs { gap: 0.5rem; }
+.game .tabs a { display: flex; align-items: center; justify-content: center; gap: 0.5rem; padding: 0.75rem 1rem; font-weight: 550; }
+.game .tabs [aria-current] { color: var(--accent); }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); gap: 1rem; }
+.card { min-width: 0; padding: 1.25rem; border: 1px solid var(--line); border-radius: 0.75rem; background: var(--surface); }
+.card + .card { scroll-margin-top: 1rem; }
+.card.current { border-color: var(--accent); }
+.cards .current { grid-column: 1 / -1; }
+.card p { margin: 0.25rem 0 0; }
+.cards .actions { margin-top: 1rem; }
+.card details { margin-top: 0.75rem; }
+.card .inline { margin-top: 0.5rem; }
+.card.inline { align-content: flex-start; margin-top: 0; }
+#tab > .card + .card { margin-top: 1rem; }
+.card .lines { margin-top: 0.75rem; }
+.group-title { margin: 2.5rem 0 1rem; font-size: 1.125rem; }
 .tag { margin-left: 0.25rem; color: var(--accent); font-size: 0.8125rem; font-weight: 500; }
 .lines li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding-block: 0.5rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .lines li:last-child { border-bottom: 0; }
@@ -346,4 +367,6 @@ meter::-moz-meter-bar { border-radius: 0.25rem; background: var(--accent); }
     /* The page "Games" lists them. */
     .sidebar .sub, .sidebar .group button { display: none; }
     main { padding-block: 1.25rem 2rem; }
+    .game .tabs { gap: 0; }
+    .game .tabs a { flex: 1; padding-inline: 0.5rem; }
 }

@@ -10,7 +10,7 @@
 </html>{{end}}
 
 {{/* Refreshes itself, faster while an operation is running. */}}
-{{define "live"}}{{$page := ""}}{{with .Game}}{{$page = .Name}}{{end}}{{$running := and .Operation .Operation.Running}}
+{{define "live"}}{{$page := .Page}}{{$running := and .Operation .Operation.Running}}
 <div id="live" hx-get="/live?game={{$page}}&running={{if $running}}true{{end}}" hx-trigger="every {{if .Notice}}15s{{else if $running}}2s{{else}}5s{{end}}" hx-target="this" hx-swap="outerHTML">
 {{template "notice" .Notice}}
 {{with .Error}}<section class="failure" id="unavailable" hx-preserve role="alert">
@@ -33,14 +33,11 @@
 {{with .Output}}<pre>{{.}}</pre>{{end}}
 </section>{{end}}{{else}}{{if .Busy}}<p class="notice" role="status">Another operation is running, started from Discord or SSH.</p>{{end}}{{end}}
 {{$live := .}}
-{{if .Game}}{{with .Game}}<div class="row status">
-{{template "phase" .}}
-{{template "actions" (actions $live . $page)}}
-</div>{{end}}
+{{if .Page}}{{template "banner" .}}
 {{else if .Games}}
 {{range .Games}}{{if eq .Name $live.Active}}<article class="hero">
 <img class="backdrop" id="backdrop-{{.Name}}" hx-preserve src="/games/{{.Name}}/cover" alt="">
-{{template "cover" .}}
+{{template "cover" .Name}}
 {{template "phase" .}}
 <div class="about">
 <h2><a id="open-{{.Name}}" href="/games/{{.Name}}">{{label .Name}}</a></h2>
@@ -56,7 +53,7 @@
 {{if not .Active}}<p class="muted">No game is running. Pick one.</p>{{end}}
 <ul class="games">
 {{range .Games}}{{if ne .Name $live.Active}}<li>
-<a id="open-{{.Name}}" href="/games/{{.Name}}">{{template "cover" .}}<strong>{{label .Name}}</strong></a>
+<a id="open-{{.Name}}" href="/games/{{.Name}}">{{template "cover" .Name}}<strong>{{label .Name}}</strong></a>
 <div class="row">
 {{template "phase" .}}
 {{template "actions" (actions $live . $page)}}
@@ -74,7 +71,18 @@
 {{define "live-update"}}{{template "live" .}}{{template "dots" .}}{{end}}
 
 {{/* hx-preserve: the refresh must not load the images again. */}}
-{{define "cover"}}<img class="cover" id="cover-{{.Name}}" hx-preserve src="/games/{{.Name}}/cover" alt="" width="460" height="215">{{end}}
+{{define "cover"}}<img class="cover" id="cover-{{.}}" hx-preserve src="/games/{{.}}/cover" alt="" width="460" height="215">{{end}}
+
+{{/* The top of the page of a game. */}}
+{{define "banner"}}<header class="hero banner">
+<img class="backdrop" id="backdrop-{{.Page}}" hx-preserve src="/games/{{.Page}}/cover" alt="">
+{{template "cover" .Page}}
+<div class="about">
+<h1>{{label .Page}}</h1>
+{{with .Game}}{{template "phase" .}}
+{{template "actions" (actions $ . $.Page)}}{{end}}
+</div>
+</header>{{end}}
 
 {{define "phase"}}<span class="phase {{.Phase | phase | class}}">{{phase .Phase}}</span>{{end}}
 

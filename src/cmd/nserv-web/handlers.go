@@ -25,9 +25,10 @@ type Notice struct {
 	Error bool
 }
 
-// Live is the part of every page that refreshes itself. Game is empty on the home page.
+// Live is the part of every page that refreshes itself.
 type Live struct {
-	Game      *nserv.Game
+	Page      string      // name of the game shown, empty on the home page
+	Game      *nserv.Game // its state, nil if it is unavailable
 	Games     []nserv.Game
 	Active    string
 	Busy      bool
@@ -75,6 +76,12 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 	snap, err := a.snapshot(r.Context())
 	if err != nil {
 		live.Error = "The state of the games is unavailable."
+		// The next refresh must still be about this game.
+		if last := a.lastKnown.Load(); last != nil {
+			if found, ok := last.Find(game); ok {
+				live.Page = found.Name
+			}
+		}
 		return live
 	}
 	live.Busy = snap.Busy || (live.Operation != nil && live.Operation.Running)
@@ -83,7 +90,7 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 		live.Active = active.Name
 	}
 	if found, ok := snap.Find(game); ok {
-		live.Game = &found
+		live.Page, live.Game = found.Name, &found
 	} else {
 		live.Gauges = a.gauges()
 	}
@@ -179,7 +186,7 @@ func (a *App) image(path func(nserv.Game) string) http.HandlerFunc {
 
 // renderTab answers with the whole page, or only with the tab if htmx asks for it.
 func (a *App) renderTab(w http.ResponseWriter, r *http.Request, game, tab string, notice *Notice) {
-	page := Page{Game: game, Tab: tab, Tabs: []string{"saves", "logs"}, Notice: notice}
+	page := Page{Game: game, Tab: tab, Tabs: []string{"saves", "backups", "logs"}, Notice: notice}
 	if !slices.Contains(page.Tabs, tab) {
 		a.renderError(w, http.StatusNotFound, "This page does not exist.")
 		return
@@ -187,8 +194,18 @@ func (a *App) renderTab(w http.ResponseWriter, r *http.Request, game, tab string
 
 	var err error
 	switch tab {
-	case "saves":
+	case "saves", "backups":
 		page.Saves, err = a.saves(r.Context(), game)
+		// The save in use comes first.
+		slices.SortStableFunc(page.Saves, func(x, y Save) int {
+			switch {
+			case x.Active == y.Active:
+				return 0
+			case x.Active:
+				return -1
+			}
+			return 1
+		})
 		for _, save := range page.Saves {
 			slices.SortFunc(save.Backups, func(x, y Backup) int { return int(y.Time - x.Time) })
 		}
