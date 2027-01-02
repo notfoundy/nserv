@@ -1,7 +1,8 @@
 # shellcheck shell=bash
-# Named saves. The active one is in $DATA_DIR/<game>/, the others only exist as their latest backup in
-# $BACKUP_DIR/<game>/<save>/.
+# A save has an ID, which never changes, and a label for people. The active one is in $DATA_DIR/<game>/,
+# the others only exist as their latest backup in $BACKUP_DIR/<game>/<id>/. The label is in .label there.
 
+# ID and label of the save that a game has before any command.
 DEFAULT_SAVE=default
 
 save_usage() {
@@ -13,7 +14,10 @@ Usage: nserv save <command>
   new <game> <save>              back up the active save, start a new world
   export <game> [save] [backup]  write a save to stdout (default: the active one, as it is now)
   import <game> <save> [file]    add a save from a .zip or .tar.gz (default: stdin)
+  rename <game> <save> <label>   change the label of a save
   delete <game> <save> [--yes]   delete an inactive save and its backups
+
+<save> is a label, or an ID for an existing save.
 USAGE
 }
 
@@ -21,28 +25,61 @@ cmd_save() {
     local command="${1:-help}"
     [[ $# -eq 0 ]] || shift
     case "$command" in
-        list | use | new | export | import | delete) "save_$command" "$@" ;;
+        list | use | new | export | import | rename | delete) "save_$command" "$@" ;;
         help | -h | --help) save_usage ;;
         *) save_usage >&2; exit 1 ;;
     esac
 }
 
-valid_save() { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9_-]*$ ]]; }
+valid_id() { [[ "$1" == "$DEFAULT_SAVE" || "$1" =~ ^[0-9a-f]{8}$ ]]; }
 
-require_save_name() {
-    valid_save "$1" || die "Invalid save name: '$1'. Use letters, digits, - and _."
+save_label() {
+    local file="$BACKUP_DIR/$1/$2/.label"
+    if [[ -f "$file" ]]; then cat "$file"; else echo "$2"; fi
 }
 
-save_exists() { [[ "$2" == "$SAVE" || -d "$BACKUP_DIR/$1/$2" ]]; }
+# find_save <game> <ID or label>: sets SAVE_ID. Needs load_save.
+find_save() {
+    local id ids
+    ids="$(list_saves "$1")"
+    while read -r id; do
+        [[ "$id" != "$2" ]] || { SAVE_ID="$id"; return; }
+    done <<<"$ids"
+    while read -r id; do
+        [[ "$(save_label "$1" "$id")" != "$2" ]] || { SAVE_ID="$id"; return; }
+    done <<<"$ids"
+    return 1
+}
 
 require_save() {
-    require_save_name "$2"
-    save_exists "$1" "$2" || die "Unknown save: '$2'. See nserv save list $1."
+    find_save "$1" "$2" || die "Unknown save: '$2'. See nserv save list $1."
 }
 
-require_new_save() {
-    require_save_name "$2"
-    ! save_exists "$1" "$2" || die "The save $2 already exists for $1."
+# Sets LABEL, without the spaces around it.
+require_label() {
+    # Characters are counted by hand, as the locale of a service may only know bytes.
+    local LC_ALL=C characters
+    LABEL="${1#"${1%%[! ]*}"}"
+    LABEL="${LABEL%"${LABEL##*[! ]}"}"
+    characters="${LABEL//[$'\x80'-$'\xbf']/}"
+    [[ -n "$LABEL" && "$LABEL" != -* && "$LABEL" != *[[:cntrl:]]* && ${#characters} -le 50 ]] ||
+        die "Invalid save name. Use 1 to 50 characters, and no - at the start."
+}
+
+# require_new_label <game> <label>: sets LABEL. An ID is refused too, to keep every name unambiguous.
+require_new_label() {
+    require_label "$2"
+    ! find_save "$1" "$LABEL" || die "The save $LABEL already exists for $1."
+}
+
+new_id() {
+    local id
+    while true; do
+        id="$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')"
+        [[ "$id" =~ ^[0-9a-f]{8}$ ]] || die "Cannot create an ID."
+        find_save "$1" "$id" || break
+    done
+    echo "$id"
 }
 
 # For the commands that depend on the active save. Also sets SAVE.
@@ -52,11 +89,10 @@ lock_save() {
     load_save "$1" || exit 1
 }
 
-# Sets SAVE, the active save of a game, or the one being loaded. Returns an error instead of exiting: the
-# game may be stopped and waiting for a rollback.
+# Sets SAVE, the ID of the active save of a game, or of the one being loaded. Returns an error instead of
+# exiting: the game may be stopped and waiting for a rollback.
 load_save() {
     local data="$DATA_DIR/$1"
-    migrate_backups "$1" || return 1
     SAVE=""
     if [[ -r "$data" && -x "$data" ]]; then
         SAVE="$(cat "$data/.nserv-loading/save" 2>/dev/null)" || [[ ! -e "$data/.nserv-save" ]] ||
@@ -67,17 +103,7 @@ load_save() {
         ' </dev/null)" || return 1
     fi
     SAVE="${SAVE:-$DEFAULT_SAVE}"
-    valid_save "$SAVE" || { err "Invalid save name in $DATA_DIR/$1/.nserv-save"; return 1; }
-}
-
-# Before named saves, the backups were directly in $BACKUP_DIR/<game>/.
-migrate_backups() {
-    local dir="$BACKUP_DIR/$1" archive
-    for archive in "$dir"/*.tar.gz; do
-        [[ -f "$archive" ]] || continue
-        mkdir -p "$dir/$DEFAULT_SAVE"
-        mv "$archive" "$dir/$DEFAULT_SAVE/" || return 1
-    done
+    valid_id "$SAVE" || { err "Invalid save ID in $DATA_DIR/$1/.nserv-save"; return 1; }
 }
 
 # Prints nothing if the save has no backup. pre-restore-* archives do not count.
@@ -89,19 +115,20 @@ latest_backup() {
     echo "$latest"
 }
 
-# One save per line, including the active one even without any backup.
+# One ID per line, including the active save even without any backup.
 list_saves() {
-    local dir
+    local dir id
     {
         echo "$SAVE"
         for dir in "$BACKUP_DIR/$1"/*/; do
-            [[ ! -d "$dir" ]] || basename "$dir"
+            id="$(basename "$dir")"
+            ! valid_id "$id" || echo "$id"
         done
     } | sort -u
 }
 
 save_list() {
-    local arg json=false only="" list game save archive
+    local arg json=false only="" list game save label archive
     for arg in "$@"; do
         if [[ "$arg" == --json ]]; then
             json=true
@@ -119,7 +146,9 @@ save_list() {
         load_save "$game" || exit 1
         echo "$game"
         while read -r save; do
-            if [[ "$save" == "$SAVE" ]]; then echo "* $save"; else echo "  $save"; fi
+            label="$(save_label "$game" "$save")"
+            [[ "$label" == "$save" ]] || label+=" ($save)"
+            if [[ "$save" == "$SAVE" ]]; then echo "* $label"; else echo "  $label"; fi
             for archive in "$BACKUP_DIR/$game/$save"/*.tar.gz; do
                 [[ ! -f "$archive" ]] ||
                     printf '      %-40s %s\n' "$(basename "$archive")" "$(du -h "$archive" | cut -f1)"
@@ -128,19 +157,25 @@ save_list() {
     done
 }
 
+# A label has no control character, so only these two need escaping.
+json_escape() {
+    local text="${1//\\/\\\\}"
+    printf '%s' "${text//\"/\\\"}"
+}
+
 saves_json() {
-    local game save archive name active game_sep="" save_sep backup_sep
+    local game save label archive name active game_sep="" save_sep backup_sep
     printf '{"games":['
     for game in $1; do
         load_save "$game" || exit 1
         printf '%s{"name":"%s","saves":[' "$game_sep" "$game"
         game_sep="," save_sep=""
         while read -r save; do
-            # A folder that nserv did not create could have a name that breaks the JSON.
-            valid_save "$save" || continue
+            label="$(save_label "$game" "$save")"
             active=false
             [[ "$save" != "$SAVE" ]] || active=true
-            printf '%s{"name":"%s","active":%s,"backups":[' "$save_sep" "$save" "$active"
+            printf '%s{"id":"%s","label":"%s","active":%s,"backups":[' \
+                "$save_sep" "$save" "$(json_escape "$label")" "$active"
             save_sep="," backup_sep=""
             for archive in "$BACKUP_DIR/$game/$save"/*.tar.gz; do
                 name="$(basename "$archive")"
@@ -162,18 +197,18 @@ save_use() {
     require_game "$1"
     lock_save "$1"
     require_save "$1" "$2"
-    if [[ "$2" == "$SAVE" ]]; then
-        info "$2 is already the active save of $1."
+    if [[ "$SAVE_ID" == "$SAVE" ]]; then
+        info "$(save_label "$1" "$SAVE") is already the active save of $1."
         start_again "$1"
         return
     fi
-    archive="$(latest_backup "$1" "$2")"
+    archive="$(latest_backup "$1" "$SAVE_ID")"
     if [[ -n "$archive" ]]; then
         gzip -t "$archive" || die "Corrupt archive: $archive"
-    elif compgen -G "$BACKUP_DIR/$1/$2/*.tar.gz" >/dev/null; then
+    elif compgen -G "$BACKUP_DIR/$1/$SAVE_ID/*.tar.gz" >/dev/null; then
         die "The save $2 has no regular backup to load."
     fi
-    replace_save "$1" "$2" "$archive"
+    replace_save "$1" "$SAVE_ID" "$archive"
 }
 
 # An interrupted change of save leaves the active game stopped.
@@ -192,8 +227,47 @@ save_new() {
     [[ $# -eq 2 ]] || die "Usage: nserv save new <game> <save>"
     require_game "$1"
     lock_save "$1"
-    require_new_save "$1" "$2"
-    replace_save "$1" "$2" ""
+    require_new_label "$1" "$2"
+    NEW_GAME="$1"
+    NEW_ID="$(new_id "$1")"
+    trap drop_unused_save EXIT
+    mkdir -p "$BACKUP_DIR/$1"
+    chmod 700 "$BACKUP_DIR/$1"
+    # Before the loading: if it is interrupted, the next command finishes it and needs the label.
+    write_label "$1" "$NEW_ID" "$LABEL"
+    replace_save "$1" "$NEW_ID" ""
+}
+
+# The new save only remains if it was loaded, or is being loaded.
+drop_unused_save() {
+    local dir="${BACKUP_DIR:?}/$NEW_GAME/$NEW_ID"
+    load_save "$NEW_GAME" 2>/dev/null || return 0
+    [[ "$SAVE" != "$NEW_ID" ]] || return 0
+    compgen -G "$dir/*.tar.gz" >/dev/null || rm -rf -- "$dir"
+}
+
+# write_label <game> <id> <label>
+write_label() {
+    local dir="$BACKUP_DIR/$1/$2"
+    mkdir -p "$dir"
+    chmod 700 "$dir"
+    printf '%s\n' "$3" >"$dir/.label.part"
+    mv "$dir/.label.part" "$dir/.label"
+}
+
+save_rename() {
+    [[ $# -eq 3 ]] || die "Usage: nserv save rename <game> <save> <label>"
+    local id old
+    require_game "$1"
+    lock
+    load_save "$1" || exit 1
+    require_save "$1" "$2"
+    id="$SAVE_ID"
+    old="$(save_label "$1" "$id")"
+    require_label "$3"
+    ! find_save "$1" "$LABEL" || [[ "$SAVE_ID" == "$id" ]] || die "The save $LABEL already exists for $1."
+    write_label "$1" "$id" "$LABEL"
+    info "The save $old of $1 is now called $LABEL."
 }
 
 # put_save <game> <save> <archive>: an empty archive means an empty save.
@@ -206,7 +280,10 @@ put_save() {
 # backup of the current state until the game runs again.
 replace_save() {
     local game="$1" target="$2" archive="$3" tag="${4:-}" previous="$SAVE" previous_archive was_active=false
-    local operation=save loaded="$2" code=0
+    local operation=save loaded target_label previous_label code=0
+    target_label="$(save_label "$game" "$target")"
+    previous_label="$(save_label "$game" "$previous")"
+    loaded="$target_label"
     [[ -z "$tag" ]] || operation=restore loaded="$(basename "$archive")"
     load_active
     repair_switch
@@ -218,7 +295,7 @@ replace_save() {
     if $was_active; then stop_game "$game" || die "Cannot stop $game."; fi
     if ! backup_game "$game" "$tag"; then
         if $was_active; then start_game "$game" || err "$game could not be restarted."; fi
-        die "Nothing was changed: the save $previous could not be backed up."
+        die "Nothing was changed: the save $previous_label could not be backed up."
     fi
     previous_archive="$BACKUP_ARCHIVE"
     # With a tag, the rotation waits: it could delete the archive to load.
@@ -236,22 +313,22 @@ replace_save() {
     mkdir -p "$BACKUP_DIR/$game/$target"
     end_operation
     if [[ -n "$tag" ]]; then
-        info "Save $target of $game restored."
+        info "Save $target_label of $game restored."
     else
-        info "$target is now the active save of $game."
+        info "$target_label is now the active save of $game."
     fi
 }
 
 # Uses the variables of replace_save.
 restore_previous() {
-    err "$loaded could not be loaded, going back to ${tag:+the previous state of }$previous"
+    err "$loaded could not be loaded, going back to ${tag:+the previous state of }$previous_label"
     # The code 4 means that the previous save is still in place.
     [[ $code -eq 4 ]] || put_save "$game" "$previous" "$previous_archive" ||
-        die "$previous could not be put back either. Its backups are in $BACKUP_DIR/$game/$previous/."
-    if $was_active; then start_game "$game" || die "$previous is back, but $game fails to restart."; fi
+        die "$previous_label could not be put back either. Its backups are in $BACKUP_DIR/$game/$previous/."
+    if $was_active; then start_game "$game" || die "$previous_label is back, but $game fails to restart."; fi
     remove_tag
-    [[ -z "$tag" ]] || die "Restore cancelled, $previous is back as it was."
-    die "$previous is still the active save of $game."
+    [[ -z "$tag" ]] || die "Restore cancelled, $previous_label is back as it was."
+    die "$previous_label is still the active save of $game."
 }
 
 # Uses the variables of replace_save. The tagged archive becomes a regular backup.
@@ -268,12 +345,13 @@ remove_tag() {
 
 save_export() {
     [[ $# -ge 1 && $# -le 3 ]] || die "Usage: nserv save export <game> [save] [backup]"
-    local game="$1" save archive code=0
+    local game="$1" save label archive code=0
     require_game "$game"
     [[ ! -t 1 ]] || die "Redirect the output to a file: nserv save export $* > $game.tar.gz"
     lock_save "$game"
-    save="${2:-$SAVE}"
-    require_save "$game" "$save"
+    require_save "$game" "${2:-$SAVE}"
+    save="$SAVE_ID"
+    label="$(save_label "$game" "$save")"
     load_backup_paths "$game"
     ensure_helper
 
@@ -290,7 +368,7 @@ save_export() {
         exec 7>"$archive" 8<"$archive"
         rm "$archive"
         archive_save "$game" >&7 || code=$?
-        [[ $code -ne 3 ]] || die "The save $save of $game is empty."
+        [[ $code -ne 3 ]] || die "The save $label of $game is empty."
         [[ $code -eq 0 ]] || die "Export failed."
         exec 7>&- 9>&-
         clean_archive <&8 || die "Export failed."
@@ -298,8 +376,8 @@ save_export() {
     else
         archive="$(latest_backup "$game" "$save")"
     fi
-    [[ -n "$archive" ]] || die "The save $save of $game is empty."
-    [[ -f "$archive" ]] || die "Backup not found in the save $save: ${3:-}"
+    [[ -n "$archive" ]] || die "The save $label of $game is empty."
+    [[ -f "$archive" ]] || die "Backup not found in the save $label: ${3:-}"
 
     # A slow download must not block the other commands: the open file survives its deletion.
     exec 8<"$archive" 9>&-
@@ -308,15 +386,15 @@ save_export() {
 
 save_import() {
     [[ $# -eq 2 || $# -eq 3 ]] || die "Usage: nserv save import <game> <save> [file]"
-    local game="$1" save="$2" file="${3:-}" dir="$BACKUP_DIR/$1" archive
+    local game="$1" file="${3:-}" dir="$BACKUP_DIR/$1" id archive
     require_game "$game"
     load_save "$game" || exit 1
-    require_new_save "$game" "$save"
+    require_new_label "$game" "$2"
     load_backup_paths "$game"
     if [[ -n "$file" ]]; then
         [[ -f "$file" ]] || die "File not found: $file"
     else
-        [[ ! -t 0 ]] || die "Give a file, or redirect one: nserv save import $game $save < save.tar.gz"
+        [[ ! -t 0 ]] || die "Give a file, or redirect one: nserv save import $game <save> < save.tar.gz"
         file=/dev/stdin
     fi
     ensure_helper
@@ -335,20 +413,24 @@ save_import() {
     gzip -t "$archive" || die "Import failed, nothing was added."
 
     lock_save "$game"
-    require_new_save "$game" "$save"
-    mv "$IMPORT_DIR/save" "$dir/$save"
-    info "$save was added. Load it with: nserv save use $game $save"
+    require_new_label "$game" "$LABEL"
+    id="$(new_id "$game")"
+    printf '%s\n' "$LABEL" >"$IMPORT_DIR/save/.label"
+    mv "$IMPORT_DIR/save" "$dir/$id"
+    info "$LABEL was added. Load it with: nserv save use $game $id"
 }
 
 save_delete() {
     parse_yes "$@"
     [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: nserv save delete <game> <save> [--yes]"
-    local game="${ARGS[0]}" save="${ARGS[1]}"
+    local game="${ARGS[0]}" save label
     require_game "$game"
     lock_save "$game"
-    require_save "$game" "$save"
-    [[ "$save" != "$SAVE" ]] || die "$save is the active save of $game: load another one first."
-    confirm "Delete the save $save of $game and all its backups?" || die "Nothing was deleted."
+    require_save "$game" "${ARGS[1]}"
+    save="$SAVE_ID"
+    label="$(save_label "$game" "$save")"
+    [[ "$save" != "$SAVE" ]] || die "$label is the active save of $game: load another one first."
+    confirm "Delete the save $label of $game and all its backups?" || die "Nothing was deleted."
     rm -rf -- "${BACKUP_DIR:?}/$game/$save"
-    info "The save $save of $game was deleted."
+    info "The save $label of $game was deleted."
 }

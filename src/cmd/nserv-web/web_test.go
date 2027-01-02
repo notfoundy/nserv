@@ -26,9 +26,9 @@ case "$*" in
 	{"name":"palworld","state":"running","health":"healthy","restarts":0},
 	{"name":"windrose","state":"absent","health":"none","restarts":0}]}' ;;
 "save list"*) echo '{"games":[{"name":"palworld","saves":[
-	{"name":"main","active":true,"backups":[{"file":"20270101-050000.tar.gz","bytes":2048,"time":1798779600}]},
-	{"name":"old","active":false,"backups":[]}]}]}' ;;
-"save export palworld old") echo "✗ The save old of palworld is empty." >&2; exit 1 ;;
+	{"id":"default","label":"main","active":true,"backups":[{"file":"20270101-050000.tar.gz","bytes":2048,"time":1798779600}]},
+	{"id":"0123abcd","label":"Léa <b> & \"co\" #2","active":false,"backups":[]}]}]}' ;;
+"save export palworld 0123abcd") echo "✗ The save of palworld is empty." >&2; exit 1 ;;
 "save export"*) echo archive ;;
 "save import"*) cat >import ;;
 "logs"*) echo "<script>alert(1)</script>" ;;
@@ -123,7 +123,7 @@ func (s *site) called(command string) bool {
 func TestEverythingNeedsALogin(t *testing.T) {
 	s := newSite(t)
 	for _, target := range []string{"GET /", "GET /live", "GET /games/palworld/saves", "POST /stop",
-		"GET /games/palworld/saves/main/export", "POST /games/palworld/saves/import"} {
+		"GET /games/palworld/saves/default/export", "POST /games/palworld/saves/import"} {
 		method, path, _ := strings.Cut(target, " ")
 		r, _ := http.NewRequest(method, s.server.URL+path, nil)
 		response, err := s.client.Do(r)
@@ -222,7 +222,7 @@ func TestPages(t *testing.T) {
 	}{
 		{"/", 200, []string{"Palworld", "Running", "Stop Palworld and start Windrose?"}},
 		{"/games/palworld", 303, nil},
-		{"/games/palworld/saves", 200, []string{"In use", "1 backup<", "2 kB", "/games/palworld/saves/old/use"}},
+		{"/games/palworld/saves", 200, []string{"In use", "1 backup<", "2 kB", "/games/palworld/saves/0123abcd/use", "<h2>Léa &lt;b&gt; &amp; &#34;co&#34; #2</h2>"}},
 		{"/games/palworld/logs", 200, []string{"&lt;script&gt;"}},
 		{"/games/windrose/nothing", 404, nil},
 		{"/games/--help/saves", 404, nil},
@@ -269,10 +269,11 @@ func TestSaves(t *testing.T) {
 	s := newSite(t)
 	for _, test := range []struct{ path, want string }{
 		{"/games/windrose/switch", "switch windrose"},
-		{"/games/palworld/saves/new?name=world2", "save new palworld world2"},
-		{"/games/palworld/saves/old/use", "save use palworld old"},
-		{"/games/palworld/saves/old/delete", "save delete palworld old --yes"},
-		{"/games/palworld/saves/main/restore?backup=20270101-050000.tar.gz", "restore palworld 20270101-050000.tar.gz --yes"},
+		{"/games/palworld/saves/new?name=My+world+%232", "save new palworld My world #2"},
+		{"/games/palworld/saves/0123abcd/use", "save use palworld 0123abcd"},
+		{"/games/palworld/saves/0123abcd/delete", "save delete palworld 0123abcd --yes"},
+		{"/games/palworld/saves/0123abcd/rename?name=+Coop+2+", "save rename palworld 0123abcd Coop 2"},
+		{"/games/palworld/saves/default/restore?backup=20270101-050000.tar.gz", "restore palworld 20270101-050000.tar.gz --yes"},
 	} {
 		s.post(test.path, nil)
 		waitOperation(t, s.app)
@@ -281,18 +282,28 @@ func TestSaves(t *testing.T) {
 		}
 	}
 	before := strings.Count(s.file("calls"), "\nrestore ")
-	s.post("/games/palworld/saves/old/restore?backup=20270101-050000.tar.gz", nil)
-	s.post("/games/palworld/saves/main/restore?backup=../../etc/passwd", nil)
+	s.post("/games/palworld/saves/0123abcd/restore?backup=20270101-050000.tar.gz", nil)
+	s.post("/games/palworld/saves/default/restore?backup=../../etc/passwd", nil)
 	s.post("/games/palworld/saves/new?name=--yes", nil)
-	if strings.Count(s.file("calls"), "\nrestore ") != before || strings.Contains(s.file("calls"), "new palworld --yes") {
+	s.post("/games/palworld/saves/0123abcd/rename?name=--yes", nil)
+	for _, action := range []string{"use", "delete", "rename?name=x"} {
+		if body := s.post("/games/palworld/saves/--yes/"+action, nil); !strings.Contains(body, "does not exist any more") {
+			t.Errorf("%s: got %s", action, body)
+		}
+	}
+	if strings.Count(s.file("calls"), "\nrestore ") != before || strings.Contains(s.file("calls"), "palworld --yes") ||
+		strings.Contains(s.file("calls"), "rename palworld 0123abcd --yes") {
 		t.Error("an unsafe argument was accepted")
 	}
 
-	response, body := s.do("GET", "/games/palworld/saves/main/export", nil, nil)
+	response, body := s.do("GET", "/games/palworld/saves/default/export", nil, nil)
 	if body != "archive\n" || !strings.Contains(response.Header.Get("Content-Disposition"), "palworld-main-") {
 		t.Errorf("got %q, %v", body, response.Header)
 	}
-	response, body = s.do("GET", "/games/palworld/saves/old/export", nil, nil)
+	if response, _ := s.do("GET", "/games/palworld/saves/unknown/export", nil, nil); response.StatusCode != http.StatusNotFound {
+		t.Errorf("unknown save: got %s", response.Status)
+	}
+	response, body = s.do("GET", "/games/palworld/saves/0123abcd/export", nil, nil)
 	if response.StatusCode != http.StatusConflict || !strings.Contains(body, "is empty") {
 		t.Errorf("got %s %s", response.Status, body)
 	}

@@ -81,7 +81,7 @@ prune_backups() {
     done < <(printf '%s\n' "$BACKUP_DIR/$1/$SAVE"/[0-9]*.tar.gz | sort -r | tail -n +"$((keep + 1))")
 }
 
-# Replaces the active save. The new one is prepared in .restore/: files/ and its name, save. Renaming
+# Replaces the active save. The new one is prepared in .restore/: files/ and its ID, save. Renaming
 # this folder to .nserv-loading marks the save as being loaded, before anything is deleted. From then on
 # nothing else is needed to finish, and "finish" can be run again wherever it was interrupted.
 # shellcheck disable=SC2016

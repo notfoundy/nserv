@@ -15,8 +15,10 @@ type Backup struct {
 func (b Backup) Date() string { return time.Unix(b.Time, 0).Format("2 Jan 2006, 15:04") }
 func (b Backup) Size() string { return size(b.Bytes) }
 
+// Save is a playthrough. The ID never changes, the label is the name shown to people.
 type Save struct {
-	Name    string   `json:"name"`
+	ID      string   `json:"id"`
+	Label   string   `json:"label"`
 	Active  bool     `json:"active"`
 	Backups []Backup `json:"backups"`
 }

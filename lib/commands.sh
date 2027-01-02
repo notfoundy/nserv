@@ -232,14 +232,15 @@ confirm() {
 cmd_restore() {
     parse_yes "$@"
     [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: nserv restore <game> <archive> [--yes]"
-    local game="${ARGS[0]}" archive
+    local game="${ARGS[0]}" archive label
     require_game "$game"
     lock_save "$game"
+    label="$(save_label "$game" "$SAVE")"
     archive="$BACKUP_DIR/$game/$SAVE/${ARGS[1]}"
     [[ -f "$archive" ]] || archive="${ARGS[1]}"
-    [[ -f "$archive" ]] || die "Archive not found in the active save, $SAVE: ${ARGS[1]}"
+    [[ -f "$archive" ]] || die "Archive not found in the active save, $label: ${ARGS[1]}"
     gzip -t "$archive" || die "Corrupt archive: $archive"
 
-    confirm "Replace the save $SAVE of $game with $(basename "$archive")?" || die "Restore cancelled."
+    confirm "Replace the save $label of $game with $(basename "$archive")?" || die "Restore cancelled."
     replace_save "$game" "$SAVE" "$archive" "pre-restore-"
 }

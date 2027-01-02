@@ -122,6 +122,7 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("POST /games/{game}/saves/import", a.importSave)
 	private.HandleFunc("POST /games/{game}/saves/{save}/use", a.useSave)
 	private.HandleFunc("POST /games/{game}/saves/{save}/restore", a.restoreSave)
+	private.HandleFunc("POST /games/{game}/saves/{save}/rename", a.renameSave)
 	private.HandleFunc("POST /games/{game}/saves/{save}/delete", a.deleteSave)
 	private.HandleFunc("GET /games/{game}/saves/{save}/export", a.exportSave)
 

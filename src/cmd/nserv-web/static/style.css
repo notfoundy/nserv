@@ -144,6 +144,7 @@ summary { color: var(--muted); font-size: 0.875rem; cursor: pointer; }
 .save:first-of-type { padding-top: 0; }
 .save p { margin: 0.25rem 0 0; }
 .save details { margin-top: 0.5rem; }
+.save .inline { margin-top: 0.5rem; }
 .tag { margin-left: 0.25rem; color: var(--accent); font-size: 0.8125rem; font-weight: 500; }
 .lines li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1rem; padding-block: 0.5rem; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 .lines li:last-child { border-bottom: 0; }

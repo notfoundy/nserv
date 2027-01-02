@@ -20,7 +20,7 @@ touch "$TMP/etc/games/demo.env"
 export STATE="$TMP/state" PATH="$TMP/bin:$PATH" GAME_ENGINE=docker START_CHECK_SECONDS=1
 
 # "run" executes the real script in the data folder. "running" exists while the game runs,
-# "broken-world" holds the content of a world that crashes the game.
+# "broken-world" holds the content of a world that crashes the game, "broken-empty" makes an empty one crash.
 cat >"$TMP/bin/docker" <<'SH'
 #!/bin/sh
 echo "$*" >>"$STATE/calls"
@@ -32,7 +32,8 @@ case "$*" in
     *" logs --tail 30") ;;
     "ps --format"*) [ ! -e "$STATE/running" ] || echo game-demo ;;
     "inspect"*)
-        if [ -e "$STATE/broken-world" ] && cmp -s "$STATE/broken-world" "$DATA/game/worlds/world"; then
+        if [ -e "$STATE/broken-world" ] && cmp -s "$STATE/broken-world" "$DATA/game/worlds/world" ||
+            { [ -e "$STATE/broken-empty" ] && [ ! -e "$DATA/game/worlds/world" ]; }; then
             echo "restarting 1"
         else
             echo "running 0"
@@ -72,7 +73,7 @@ write_world() {
 }
 
 world_is() { [[ "$(cat "$DATA/game/worlds/world" 2>/dev/null)" == "$1" ]] || fail "expected world: $1"; }
-active_is() { nserv save list demo; grep -qx "\* $1" "$TMP/out" || fail "expected active save: $1"; }
+active_is() { nserv save list demo; grep -qxE "\* $1( \([0-9a-f]{8}\))?" "$TMP/out" || fail "expected active save: $1"; }
 nothing_tagged() {
     if compgen -G "$BACKUPS/*/pre-restore-*" >/dev/null; then fail "a backup is still tagged"; fi
 }
@@ -81,18 +82,19 @@ last_backup_is() {
     last="$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | sort | tail -n 1)"
     [[ "$(tar -xzOf "$last" game/worlds/world)" == "$1" ]] || fail "expected last backup: $1"
 }
+# dir_of <label> [game]: the folder of a save.
+dir_of() { dirname "$(grep -lxF -e "$1" "$TMP/srv/backups/${2:-demo}"/*/.label)"; }
 count() { find "$1" -name '*.tar.gz' | wc -l; }
 
-# A backup made before named saves, with the configuration.
+# An archive can hold the configuration.
 mkdir -p "$DATA/game"
 echo "password" >"$DATA/game/config"
 write_world old
-mkdir -p "$BACKUPS"
-tar -czf "$BACKUPS/20260101-050000.tar.gz" -C "$DATA" game
-cp "$BACKUPS/20260101-050000.tar.gz" "$TMP/old.tar.gz"
+mkdir -p "$BACKUPS/default"
+tar -czf "$BACKUPS/default/20260101-050000.tar.gz" -C "$DATA" game
+cp "$BACKUPS/default/20260101-050000.tar.gz" "$TMP/old.tar.gz"
 
 nserv save list || fail "list"
-[[ -f "$BACKUPS/default/20260101-050000.tar.gz" ]] || fail "the old backup was not moved to default"
 active_is default
 
 nserv save export demo default 20260101-050000.tar.gz || fail "export of an old backup"
@@ -174,7 +176,7 @@ tar -czf "$TMP/links.tar.gz" -C "$TMP/links" game
 refused save import demo bad "$TMP/links.tar.gz"
 tar -czf "$TMP/other.tar.gz" -C "$TMP/other" elsewhere
 refused save import demo bad "$TMP/other.tar.gz"
-if compgen -G "$BACKUPS/bad*" >/dev/null || compgen -G "$BACKUPS/.import*" >/dev/null; then
+if grep -qx bad "$BACKUPS"/*/.label || compgen -G "$BACKUPS/.import*" >/dev/null; then
     fail "a refused import left files behind"
 fi
 
@@ -193,8 +195,10 @@ PY
 imported() {
     rm -rf "$TMP/got"
     mkdir "$TMP/got"
-    tar -xzf "$TMP/srv/backups/$1/pc"/*.tar.gz -C "$TMP/got"
-    rm -r "$TMP/srv/backups/$1/pc"
+    local dir
+    dir="$(dir_of pc "$1")"
+    tar -xzf "$dir"/*.tar.gz -C "$TMP/got"
+    rm -r "$dir"
     (cd "$TMP/got" && find . -type f | sort)
 }
 
@@ -285,14 +289,56 @@ zip_files Saves/v3/friends/AutoSave_1.save.gz
 import_gives vrising ./persistentdata/Saves/v3/world/AutoSave_1.save.gz
 zip_files v4/{one,two}/AutoSave_1.save.gz
 refused save import vrising bad "$TMP/save.zip"
-if compgen -G "$TMP/srv/backups/*/bad" >/dev/null; then fail "a refused import added a save"; fi
+if grep -qx bad "$TMP/srv/backups"/*/*/.label; then fail "a refused import added a save"; fi
 for game in "$REPO"/games/*/; do rm -r "$APP/games/$(basename "$game")"; done
 
-# Names.
-refused save new demo ../evil
-refused save import demo .hidden "$TMP/main.tar.gz"
+# Labels: free text, but unique.
+long="$(printf 'é%.0s' {1..50})"
+for label in "" "  " -x --yes "${long}x" $'two\nlines' default copy " copy " "$(basename "$(dir_of copy)")"; do
+    refused save import demo "$label" "$TMP/main.tar.gz"
+    refused save rename demo copy2 "$label"
+    refused save new demo "$label"
+done
+LC_ALL=C nserv save rename demo copy2 "$long" || fail "a long label"
+label='  ../Léa & "co" \ #2  '
+nserv save rename demo "$long" "$label" || fail "rename"
+label='../Léa & "co" \ #2'
+id="$(basename "$(dir_of "$label")")"
+[[ "$id" =~ ^[0-9a-f]{8}$ ]] || fail "unexpected ID: $id"
+nserv save rename demo "$id" "$label" || fail "rename to the same label"
+nserv save list --json || fail "list --json with a special label"
+python3 - "$TMP/out" "$id" "$label" <<'PY' || fail "unexpected label in the JSON"
+import json, sys
+saves = json.load(open(sys.argv[1]))["games"][0]["saves"]
+assert [s["label"] for s in saves if s["id"] == sys.argv[2]] == [sys.argv[3]]
+PY
+nserv save export demo "$id" || fail "export by ID"
+nserv save export demo "$label" || fail "export by label"
+nserv save rename demo "$id" copy2 || fail "rename back"
+: >"$STATE/calls"
+nserv save rename demo copy active || fail "rename the active save"
+active_is active
+[[ -e "$STATE/running" ]] || fail "a rename stopped the game"
+if grep -q down "$STATE/calls"; then fail "a rename restarted the game"; fi
+nserv save rename demo active copy || fail "rename the active save back"
+nserv save rename demo default main || fail "rename default"
+refused save new demo default
+nserv save rename demo main default || fail "rename default back"
 refused save use demo unknown
+refused save rename demo unknown other
 refused save export demo default ../copy/x.tar.gz
+
+# A new save that cannot be loaded leaves nothing.
+backups="$(find "$BACKUPS" -name .label | sort)"
+touch "$STATE/run-fails"
+refused save new demo failed
+rm "$STATE/run-fails"
+touch "$STATE/broken-empty"
+refused save new demo failed
+rm "$STATE/broken-empty"
+active_is copy
+world_is main-2
+[[ "$(find "$BACKUPS" -name .label | sort)" == "$backups" ]] || fail "a failed new save was kept"
 
 # Restore acts on the active save only.
 nserv save use demo default || fail "back to default"
@@ -451,10 +497,11 @@ for save in spare empty; do nserv save delete demo "$save" --yes || fail "delete
 for day in 1 2 3 4 5 6 7 8 9; do
     cp "$TMP/main.tar.gz" "$BACKUPS/default/2026020$day-050000.tar.gz"
 done
-before="$(count "$BACKUPS/copy")"
+COPY="$(dir_of copy)"
+before="$(count "$COPY")"
 nserv backup demo || fail "backup"
 [[ "$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | wc -l)" -eq 7 ]] || fail "rotation"
-[[ "$(count "$BACKUPS/copy")" -eq "$before" ]] || fail "the rotation touched another save"
+[[ "$(count "$COPY")" -eq "$before" ]] || fail "the rotation touched another save"
 BACKUP_KEEP=0 nserv backup demo || fail "backup without rotation"
 [[ "$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | wc -l)" -eq 1 ]] || fail "the last backup was deleted"
 
@@ -462,7 +509,7 @@ nserv save list --json || fail "list --json"
 python3 - "$TMP/out" <<'PY' || fail "unexpected JSON"
 import json, sys
 game, = json.load(open(sys.argv[1]))["games"]
-saves = {s["name"]: s for s in game["saves"]}
+saves = {s["label"]: s for s in game["saves"]}
 assert game["name"] == "demo" and set(saves) == {"default", "coop", "copy", "copy2"}
 assert [n for n, s in saves.items() if s["active"]] == ["default"]
 backup = saves["copy2"]["backups"][0]
@@ -471,7 +518,7 @@ PY
 
 refused save delete demo default --yes
 refused save delete demo copy </dev/null
-nserv save delete demo copy --yes || fail "delete"
-[[ ! -e "$BACKUPS/copy" ]] || fail "the save was not deleted"
+nserv save delete demo "$(basename "$COPY")" --yes || fail "delete"
+[[ ! -e "$COPY" ]] || fail "the save was not deleted"
 
 echo "nserv save: all tests passed"

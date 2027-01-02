@@ -69,11 +69,13 @@ interrupted, and the games started without `nserv`.
 
 ## Saves and backups
 
-- A **save** is a playthrough with a name, such as `default` or `coop`. Each game has one active save,
-  the one it loads. The first one is called `default`.
+- A **save** is a playthrough with a label, such as `default` or `Coop with Ana`, which can be changed at
+  any time. Each game has one active save, the one it loads. The first one is called `default`.
 - A **backup** is a dated copy of a save, in
-  `/srv/nserv/backups/<game>/<save>/`. An inactive save only exists
+  `/srv/nserv/backups/<game>/<id>/`. An inactive save only exists
   as its latest backup.
+- The **ID** of a save never changes, and names its folder: 8 characters such as `3f9a1c07`, or `default`
+  for the first save. Its label is in the `.label` file of this folder.
 
 A save holds all the progress stored on the server, but no configuration: server name, passwords and
 settings stay in place when you change saves, and are neither exported nor backed up. Some games keep
@@ -86,7 +88,11 @@ the characters on each player's PC instead: see the README of the game.
 | `nserv save new <game> <save>`             | Back up the active save, start a new world        |
 | `nserv save export <game> [save] [backup]` | Write a save to stdout, by default the active one |
 | `nserv save import <game> <save> [file]`   | Add a save from a file, without loading it        |
+| `nserv save rename <game> <save> <label>`  | Change the label of a save, even while it is used |
 | `nserv save delete <game> <save>`          | Delete an inactive save and its backups           |
+
+`<save>` is the label, or the ID of an existing save. A label has 1 to 50 characters, does not start with
+`-`, and is unique for the game. Quote it if it has spaces.
 
 If the game is running, `use`, `new` and `nserv restore` restart it. If it does not start with the
 other save or backup, the previous state is put back.
@@ -113,11 +119,8 @@ The last 7 backups of each save are kept, on the VPS only: download some from ti
 regular backup. If this name remains, the `restore` was interrupted or the game could not be restarted:
 such an archive is never deleted automatically.
 
-Archives made before saves had names also contain the configuration, with its passwords. Share them
-through `save export`, which removes it, rather than by copying the files.
-
-For scripts, `save list --json` describes the saves, and `--yes` skips the confirmation of `restore`
-and `save delete`. Messages go to stderr, and the exit code is not 0 on failure.
+For scripts, `save list --json` describes the saves, with their `id` and `label`, and `--yes` skips the
+confirmation of `restore` and `save delete`. Messages go to stderr, and the exit code is not 0 on failure.
 
 ## Nightly update
 

@@ -2,6 +2,8 @@ package main
 
 import (
 	"bytes"
+	"cmp"
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -9,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -173,12 +176,9 @@ func (a *App) renderTab(w http.ResponseWriter, r *http.Request, game, tab string
 	var err error
 	switch tab {
 	case "saves":
-		var saves struct{ Games []struct{ Saves []Save } }
-		if err = a.read(r.Context(), &saves, "save", "list", game, "--json"); err == nil && len(saves.Games) > 0 {
-			page.Saves = saves.Games[0].Saves
-			for _, save := range page.Saves {
-				slices.SortFunc(save.Backups, func(x, y Backup) int { return int(y.Time - x.Time) })
-			}
+		page.Saves, err = a.saves(r.Context(), game)
+		for _, save := range page.Saves {
+			slices.SortFunc(save.Backups, func(x, y Backup) int { return int(y.Time - x.Time) })
 		}
 	case "logs":
 		var out bytes.Buffer
@@ -249,63 +249,119 @@ func (a *App) backup(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// saveName refuses what nserv could take for an option. nserv checks the rest.
-func saveName(name string) bool { return name != "" && name[0] != '-' }
+func (a *App) saves(ctx context.Context, game string) ([]Save, error) {
+	var list struct{ Games []struct{ Saves []Save } }
+	if err := a.read(ctx, &list, "save", "list", game, "--json"); err != nil || len(list.Games) == 0 {
+		return nil, err
+	}
+	return list.Games[0].Saves, nil
+}
 
-func (a *App) launchSave(w http.ResponseWriter, r *http.Request, name, label string, args func(game string) []string) {
+var errUnknownSave = errors.New("This save does not exist any more. Reload the page.")
+
+// knownSave returns the save of the URL, which holds its ID.
+func (a *App) knownSave(r *http.Request, game string) (Save, error) {
+	saves, err := a.saves(r.Context(), game)
+	if err != nil {
+		return Save{}, errors.New(message(err))
+	}
+	i := slices.IndexFunc(saves, func(s Save) bool { return s.ID == r.PathValue("save") })
+	if i < 0 {
+		return Save{}, errUnknownSave
+	}
+	return saves[i], nil
+}
+
+var errLabel = errors.New("Invalid save name. Use 1 to 50 characters, and no - at the start.")
+
+// checkLabel refuses what nserv could take for an option. nserv checks the rest.
+func checkLabel(text string) (string, error) {
+	label := strings.TrimSpace(text)
+	if label == "" || label[0] == '-' {
+		return "", errLabel
+	}
+	return label, nil
+}
+
+// refuse answers with an error in the live part of the page.
+func (a *App) refuse(w http.ResponseWriter, r *http.Request, game string, err error) {
+	a.render(w, http.StatusOK, "live", a.liveData(r, game, &Notice{Text: err.Error(), Error: true}))
+}
+
+func (a *App) newSave(w http.ResponseWriter, r *http.Request) {
 	game, ok := a.knownGame(w, r)
 	if !ok {
 		return
 	}
-	if !saveName(name) {
-		notice := &Notice{Text: "Invalid save name. Use letters, digits, - and _.", Error: true}
-		a.render(w, http.StatusOK, "live", a.liveData(r, game, notice))
+	label, err := checkLabel(r.FormValue("name"))
+	if err != nil {
+		a.refuse(w, r, game, err)
 		return
 	}
-	a.launch(w, r, label, args(game)...)
-}
-
-func (a *App) newSave(w http.ResponseWriter, r *http.Request) {
-	name := strings.TrimSpace(r.FormValue("name"))
-	a.launchSave(w, r, name, "Creating the save "+name, func(game string) []string {
-		return []string{"save", "new", game, name}
-	})
+	a.launch(w, r, "Creating the save "+label, "save", "new", game, label)
 }
 
 func (a *App) useSave(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("save")
-	a.launchSave(w, r, name, "Loading the save "+name, func(game string) []string {
-		return []string{"save", "use", game, name}
-	})
+	game, ok := a.knownGame(w, r)
+	if !ok {
+		return
+	}
+	save, err := a.knownSave(r, game)
+	if err != nil {
+		a.refuse(w, r, game, err)
+		return
+	}
+	a.launch(w, r, "Loading the save "+save.Label, "save", "use", game, save.ID)
 }
 
 func (a *App) deleteSave(w http.ResponseWriter, r *http.Request) {
-	name := r.PathValue("save")
-	a.launchSave(w, r, name, "Deleting the save "+name, func(game string) []string {
-		return []string{"save", "delete", game, name, "--yes"}
-	})
+	game, ok := a.knownGame(w, r)
+	if !ok {
+		return
+	}
+	save, err := a.knownSave(r, game)
+	if err != nil {
+		a.refuse(w, r, game, err)
+		return
+	}
+	a.launch(w, r, "Deleting the save "+save.Label, "save", "delete", game, save.ID, "--yes")
 }
 
-// restoreSave only works on the active save, like nserv. The page names the save so that a backup
+// restoreSave only works on the active save, like nserv. The page tells the save so that a backup
 // never lands in another one, if it was changed in the meantime.
 func (a *App) restoreSave(w http.ResponseWriter, r *http.Request) {
 	game, ok := a.knownGame(w, r)
 	if !ok {
 		return
 	}
-	save, file := r.PathValue("save"), r.FormValue("backup")
-	var saves struct{ Games []struct{ Saves []Save } }
-	err := a.read(r.Context(), &saves, "save", "list", game, "--json")
-	known := err == nil && len(saves.Games) > 0 && slices.ContainsFunc(saves.Games[0].Saves, func(s Save) bool {
-		return s.Name == save && s.Active &&
-			slices.ContainsFunc(s.Backups, func(b Backup) bool { return b.File == file })
-	})
-	if !known {
-		notice := &Notice{Text: "This backup is not in the active save any more. Reload the page.", Error: true}
-		a.render(w, http.StatusOK, "live", a.liveData(r, game, notice))
+	file := r.FormValue("backup")
+	save, err := a.knownSave(r, game)
+	if err != nil || !save.Active || !slices.ContainsFunc(save.Backups, func(b Backup) bool { return b.File == file }) {
+		a.refuse(w, r, game, errors.New("This backup is not in the active save any more. Reload the page."))
 		return
 	}
 	a.launch(w, r, "Restoring a backup", "restore", game, file, "--yes")
+}
+
+func (a *App) renameSave(w http.ResponseWriter, r *http.Request) {
+	game, ok := a.knownGame(w, r)
+	if !ok {
+		return
+	}
+	label, err := checkLabel(r.FormValue("name"))
+	var save Save
+	if err == nil {
+		save, err = a.knownSave(r, game)
+	}
+	if err != nil {
+		a.renderTab(w, r, game, "saves", &Notice{Text: err.Error(), Error: true})
+		return
+	}
+	if err := a.write(r.Context(), nil, "save", "rename", game, save.ID, label); err != nil {
+		a.renderTab(w, r, game, "saves", failed(err))
+		return
+	}
+	a.renderTab(w, r, game, "saves", &Notice{Text: "The save " + save.Label + " is now called " + label + "."})
 }
 
 func (a *App) importSave(w http.ResponseWriter, r *http.Request) {
@@ -319,16 +375,16 @@ func (a *App) importSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer file.Close()
-	name = strings.TrimSpace(name)
-	if !saveName(name) {
-		a.renderTab(w, r, game, "saves", &Notice{Text: "Give a name to the save.", Error: true})
+	label, err := checkLabel(name)
+	if err != nil {
+		a.renderTab(w, r, game, "saves", &Notice{Text: err.Error(), Error: true})
 		return
 	}
-	if err := a.write(r.Context(), file, "save", "import", game, name); err != nil {
+	if err := a.write(r.Context(), file, "save", "import", game, label); err != nil {
 		a.renderTab(w, r, game, "saves", failed(err))
 		return
 	}
-	a.renderTab(w, r, game, "saves", &Notice{Text: "The save " + name + " was added. Load it to play on it."})
+	a.renderTab(w, r, game, "saves", &Notice{Text: "The save " + label + " was added. Load it to play on it."})
 }
 
 // download sets the headers on the first byte, so that an error before it can still be a page.
@@ -347,24 +403,31 @@ func (d *download) Write(p []byte) (int, error) {
 	return d.ResponseWriter.Write(p)
 }
 
+var notInFilename = regexp.MustCompile(`[^\pL\pM\pN_-]+`)
+
 func (a *App) exportSave(w http.ResponseWriter, r *http.Request) {
 	game, ok := a.knownGame(w, r)
 	if !ok {
 		return
 	}
-	save, backup := r.PathValue("save"), r.URL.Query().Get("backup")
-	if !saveName(save) || strings.HasPrefix(backup, "-") {
+	backup := r.URL.Query().Get("backup")
+	save, err := a.knownSave(r, game)
+	if errors.Is(err, errUnknownSave) || strings.HasPrefix(backup, "-") {
 		a.render(w, http.StatusNotFound, "error", "This save does not exist.")
 		return
+	} else if err != nil {
+		a.render(w, http.StatusServiceUnavailable, "error", err.Error())
+		return
 	}
-	args := []string{"save", "export", game, save}
-	filename := game + "-" + save + "-" + time.Now().Format("20060102-1504") + ".tar.gz"
+	args := []string{"save", "export", game, save.ID}
+	name := cmp.Or(strings.Trim(notInFilename.ReplaceAllString(save.Label, "-"), "-"), save.ID)
+	filename := game + "-" + name + "-" + time.Now().Format("20060102-1504") + ".tar.gz"
 	if backup != "" {
 		args = append(args, backup)
-		filename = game + "-" + save + "-" + backup
+		filename = game + "-" + name + "-" + backup
 	}
 	out := &download{ResponseWriter: w, filename: filename}
-	err := a.nserv.Run(r.Context(), nil, out, args...)
+	err = a.nserv.Run(r.Context(), nil, out, args...)
 	switch {
 	case err == nil:
 	case out.started:

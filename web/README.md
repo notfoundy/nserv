@@ -4,7 +4,7 @@ Controls `nserv` from a browser. It runs on the VPS, next to `nserv`. If it is d
 running and `nserv` still works over SSH.
 
 - **Games**: see their state, start, stop, update.
-- **Saves**: load, create, import, download, restore, delete.
+- **Saves**: load, create, import, rename, download, restore, delete.
 - **Logs**: see the last lines.
 
 ## Install on the VPS

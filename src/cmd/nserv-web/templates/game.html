@@ -22,33 +22,38 @@
 
 {{define "saves"}}{{range $save := .Saves}}<article class="save">
 <div class="row">
-<h2>{{.Name}}{{if .Active}} <span class="tag">In use</span>{{end}}</h2>
+<h2>{{.Label}}{{if .Active}} <span class="tag">In use</span>{{end}}</h2>
 <div class="actions">
 {{if .Active}}<button hx-post="/games/{{$.Game}}/backup?page={{$.Game}}" hx-target="#live">Back up</button>
-{{else}}<button hx-post="/games/{{$.Game}}/saves/{{.Name}}/use?page={{$.Game}}" hx-target="#live" hx-confirm="Load the save {{.Name}}? The current one is backed up first. If the game is running, it restarts.">Load</button>{{end}}
-<a class="button" href="/games/{{$.Game}}/saves/{{.Name}}/export">Download</a>
-{{if not .Active}}<button class="danger" hx-post="/games/{{$.Game}}/saves/{{.Name}}/delete?page={{$.Game}}" hx-target="#live" hx-confirm="Delete the save {{.Name}} and all its backups? This cannot be undone.">Delete</button>{{end}}
+{{else}}<button hx-post="/games/{{$.Game}}/saves/{{.ID}}/use?page={{$.Game}}" hx-target="#live" hx-confirm="Load the save {{.Label}}? The current one is backed up first. If the game is running, it restarts.">Load</button>{{end}}
+<a class="button" href="/games/{{$.Game}}/saves/{{.ID}}/export">Download</a>
+{{if not .Active}}<button class="danger" hx-post="/games/{{$.Game}}/saves/{{.ID}}/delete?page={{$.Game}}" hx-target="#live" hx-confirm="Delete the save {{.Label}} and all its backups? This cannot be undone.">Delete</button>{{end}}
 </div>
 </div>
 {{if .Backups}}<details><summary>{{len .Backups}} backup{{if gt (len .Backups) 1}}s{{end}}</summary>
 <ul class="lines">
 {{range .Backups}}<li><span>{{.Date}}</span><span class="muted">{{.Size}}</span>
 <div class="actions">
-{{if $save.Active}}<button class="quiet" hx-post="/games/{{$.Game}}/saves/{{$save.Name}}/restore?page={{$.Game}}" name="backup" value="{{.File}}" hx-target="#live" hx-confirm="Go back to the backup of {{.Date}}? The current state is backed up first.">Restore</button>{{end}}
-<a class="button quiet" href="/games/{{$.Game}}/saves/{{$save.Name}}/export?backup={{.File}}">Download</a>
+{{if $save.Active}}<button class="quiet" hx-post="/games/{{$.Game}}/saves/{{$save.ID}}/restore?page={{$.Game}}" name="backup" value="{{.File}}" hx-target="#live" hx-confirm="Go back to the backup of {{.Date}}? The current state is backed up first.">Restore</button>{{end}}
+<a class="button quiet" href="/games/{{$.Game}}/saves/{{$save.ID}}/export?backup={{.File}}">Download</a>
 </div></li>
 {{end}}</ul></details>
 {{else}}<p class="muted">No backup yet.</p>{{end}}
+<details><summary>Rename</summary>
+<form class="inline" hx-post="/games/{{$.Game}}/saves/{{.ID}}/rename">
+<input name="name" value="{{.Label}}" required maxlength="50" autocomplete="off" aria-label="New name of {{.Label}}">
+<button>Rename</button>
+</form></details>
 </article>
 {{end}}
 <form class="inline" hx-post="/games/{{.Game}}/saves/new?page={{.Game}}" hx-target="#live" hx-confirm="Start a new world? The current save is backed up first. If the game is running, it restarts.">
-<label for="new-name">New world</label>
-<input id="new-name" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" title="Letters, digits, - and _" placeholder="Name">
+<label for="new-name">New save (empty world)</label>
+<input id="new-name" name="name" required maxlength="50" autocomplete="off" placeholder="Save name">
 <button>Create</button>
 </form>
 <form class="inline" hx-post="/games/{{.Game}}/saves/import" hx-encoding="multipart/form-data" hx-disabled-elt="find button">
 <label for="import-name">Import a save</label>
-<input id="import-name" name="name" required pattern="[A-Za-z0-9][A-Za-z0-9_\-]*" title="Letters, digits, - and _" placeholder="Name">
+<input id="import-name" name="name" required maxlength="50" autocomplete="off" placeholder="Save name">
 <input type="file" name="file" accept=".zip,.gz" required aria-label="Save, as a .zip or .tar.gz file">
 <button>Import</button>
 <span class="sending muted">Sending…</span>
