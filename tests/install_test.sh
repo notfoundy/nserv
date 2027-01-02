@@ -37,6 +37,7 @@ release() {
         echo "$1" >"$TMP/release/saba-chan-linux-$arch"
         echo "$1" >"$TMP/release/nserv-web-linux-$arch"
         echo "$1" >"$TMP/release/nservd-linux-$arch"
+        echo "$1" >"$TMP/release/nserv-linux-$arch"
     done
     (cd "$TMP/release" && sha256sum ./*-linux-* | sed 's, \./, ,' >checksums.txt)
 }
@@ -54,11 +55,11 @@ expect_binary() { [[ "$(cat "$BOT_BINARY")" == "$1" ]] || fail "$2"; }
 release v1
 run_install <<<n || fail "install without the bot"
 [[ ! -e "$BOT_BINARY" ]] || fail "bot installed without consent"
-[[ "$(cat "$APP/bin/nservd")" == v1 ]] || fail "nservd not installed"
+[[ "$(cat "$APP/bin/nservd" "$APP/bin/nserv")" == $'v1\nv1' ]] || fail "nservd not installed"
 grep -q -- '--user restart nservd.service' "$CALLS" || fail "nservd not started"
 grep -qF "\"NSERV_INSTALL_DIR=${APP//%/%%}\"" "$TMP/config/systemd/user/nservd.service" || fail "wrong path in nservd.service"
 [[ "$(readlink "$NSERV_LINK")" == "$APP/nserv" ]] || fail "nserv not linked"
-grep -qxF "ExecStart=\"${APP//%/%%}/nserv\" update" "$TMP/config/systemd/user/nserv-update.service" ||
+grep -qxF "ExecStart=\"${APP//%/%%}/bin/nserv\" update --if-empty" "$TMP/config/systemd/user/nserv-update.service" ||
     fail "wrong path in the update unit"
 grep -q -- '--user --quiet enable nserv-update.timer' "$CALLS" || fail "timer not enabled"
 
@@ -107,7 +108,7 @@ git -C "$CLONE" tag v0.12.0
 printf '#!/bin/sh\necho "$*" >>"$CALLS"; exit 1\n' >"$TMP/bin/curl"
 chmod +x "$TMP/bin/curl"
 if run_install </dev/null; then fail "the download should fail"; fi
-grep -q 'releases/download/v0.12.0/nservd-linux-' "$CALLS" || fail "not the release of the repo"
+grep -q 'releases/download/v0.12.0/nserv-linux-' "$CALLS" || fail "not the release of the repo"
 rm "$TMP/bin/curl"
 export RELEASE_URL="file://$TMP/release"
 

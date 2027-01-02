@@ -28,3 +28,17 @@ func (g Game) Phase() Phase {
 	}
 	return PhaseCrashed
 }
+
+func (p Phase) String() string {
+	switch p {
+	case PhaseStarting:
+		return "starting"
+	case PhaseReady:
+		return "running"
+	case PhaseUnresponsive:
+		return "not responding"
+	case PhaseCrashed:
+		return "crashed"
+	}
+	return "stopped"
+}

@@ -1,9 +1,10 @@
 # French translation. Keep the same keys and parameters as active.en.toml: a test checks them.
 
 "command.status" = "Afficher l'état des serveurs de jeu"
-"command.switch" = "Arrêter le jeu actif et en démarrer un autre"
-"command.switch.game" = "Jeu à démarrer"
+"command.start" = "Démarrer un jeu, après avoir arrêté et sauvegardé le jeu actif"
+"command.start.game" = "Jeu à démarrer"
 "command.stop" = "Arrêter et sauvegarder le jeu actif"
+"command.restart" = "Sauvegarder et redémarrer le jeu actif"
 "command.update" = "Sauvegarder, mettre à jour et redémarrer le jeu actif"
 
 "button.confirm" = "Confirmer"
@@ -34,32 +35,37 @@
 "refuse.unknown_game" = "Je ne connais pas ce jeu. Choisis-en un dans la liste."
 "refuse.already_active" = "{{.Game}} est déjà actif. Regarde avant de demander."
 
-"confirm.switch" = "Passer à {{.Game}} ? Le jeu actif sera arrêté et sauvegardé, et les personnes en jeu seront déconnectées."
-"confirm.switch_again" = "Redémarrer {{.Game}} ? S'il tourne déjà, il reste tel quel. Tout autre jeu lancé sera arrêté et sauvegardé."
+"confirm.start" = "Démarrer {{.Game}} ? Le jeu actif sera arrêté et sauvegardé, et les personnes en jeu seront déconnectées."
+"confirm.start_again" = "Redémarrer {{.Game}} ? S'il tourne déjà, il reste tel quel. Tout autre jeu lancé sera arrêté et sauvegardé."
 "confirm.stop" = "Arrêter et sauvegarder {{.Game}} ? Les personnes en jeu seront déconnectées."
+"confirm.restart" = "Sauvegarder et redémarrer {{.Game}} ? Les personnes en jeu seront déconnectées."
 "confirm.update" = "Sauvegarder, mettre à jour et redémarrer {{.Game}} ? Les personnes en jeu seront déconnectées."
 "confirm.cancelled" = "Annulé. Décide-toi, la prochaine fois."
 "confirm.accepted" = "Bon, d'accord. La suite dans <#{{.Channel}}>."
 
-"launch.switch" = "{{.User}} veut passer à {{.Game}}. Bon, je m'en occupe."
+"launch.start" = "{{.User}} veut démarrer {{.Game}}. Bon, je m'en occupe."
 "launch.stop" = "{{.User}} me demande d'arrêter {{.Game}}. Je sauvegarde d'abord, évidemment."
+"launch.restart" = "{{.User}} veut redémarrer {{.Game}}. Je le sauvegarde d'abord, évidemment."
 "launch.update" = "{{.User}} demande une mise à jour de {{.Game}}. Je sauvegarde d'abord, évidemment."
 
 "done.update" = "{{.Game}} est à jour et redémarre. De rien."
+"done.cancelled" = "L'opération a été annulée. Mettez-vous d'accord."
 
-"failed.switch" = "Le passage à {{.Game}} a échoué. Ça m'agace autant que toi."
+"failed.start" = "Le démarrage de {{.Game}} a échoué. Ça m'agace autant que toi."
 "failed.stop" = "L'arrêt de {{.Game}} a échoué. Ça m'agace autant que toi."
+"failed.restart" = "Le redémarrage de {{.Game}} a échoué. Ça m'agace autant que toi."
 "failed.update" = "La mise à jour de {{.Game}} a échoué. Ça m'agace autant que toi."
 "failed.fix" = "Il faut intervenir sur le serveur. La marche à suivre est dans `{{.Log}}`."
 
-"interrupted.switch" = "Le passage à {{.Game}} a été interrompu. Ce n'est pas moi."
+"interrupted.start" = "Le démarrage de {{.Game}} a été interrompu. Ce n'est pas moi."
 "interrupted.stop" = "L'arrêt de {{.Game}} a été interrompu. Ce n'est pas moi."
+"interrupted.restart" = "Le redémarrage de {{.Game}} a été interrompu. Ce n'est pas moi."
 "interrupted.update" = "La mise à jour de {{.Game}} a été interrompue. Ce n'est pas moi."
 "interrupted.save" = "Le changement de sauvegarde de {{.Game}} a été interrompu. Ce n'est pas moi."
 "interrupted.restore" = "Le retour à une ancienne sauvegarde de {{.Game}} a été interrompu. Ce n'est pas moi."
 "interrupted.unknown" = "La dernière opération a été interrompue. Ce n'est pas moi."
-"repair.pick" = "Choisis le jeu à lancer avec `/switch`."
-"repair.start" = "Utilise `/switch` avec {{.Game}} pour réparer ça."
+"repair.pick" = "Choisis le jeu à lancer avec `/start`."
+"repair.start" = "Utilise `/start` avec {{.Game}} pour réparer ça."
 "repair.backup" = "Quelqu'un doit sauvegarder {{.Game}}, depuis l'interface web ou le serveur."
 
 "event.starting.1" = "{{.Game}} démarre. Ça prend le temps que ça prend, me fixer n'y changera rien."

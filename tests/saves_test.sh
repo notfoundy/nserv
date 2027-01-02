@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Tests the saves and backups with a fake docker. Usage: tests/saves_test.sh
+# Tests the saves with a fake docker and the real nservd. Needs Go. Usage: tests/saves_test.sh
 set -euo pipefail
 
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 TMP="$(mktemp -d)"
-trap 'rm -rf "$TMP"' EXIT
+DAEMON=""
+trap '[[ -z "$DAEMON" ]] || kill "$DAEMON"; wait; rm -rf "$TMP"' EXIT
 
 APP="$TMP/app"
 DATA="$TMP/srv/data/demo"
@@ -15,7 +16,10 @@ mkdir -p "$APP/games/demo" "$TMP/etc/games" "$TMP/var" "$TMP/bin" "$TMP/state"
 cp -R "$REPO/cli/nserv" "$REPO/cli/lib" "$APP/"
 printf 'services:\n  demo:\n    image: example/demo:latest\n' >"$APP/games/demo/compose.yml"
 printf '# comment\ngame/worlds\ngame/world id\n' >"$APP/games/demo/backup-paths"
-touch "$TMP/etc/games/demo.env"
+printf 'label = "Demo"\n' >"$APP/games/demo/game.toml"
+touch "$TMP/etc/games/demo.env" "$APP/games/demo/icon.jpg" "$APP/games/demo/cover.jpg"
+mkdir "$APP/bin"
+(cd "$REPO/src" && go build -o "$APP/bin/" ./cmd/nserv ./cmd/nservd)
 
 export STATE="$TMP/state" PATH="$TMP/bin:$PATH" GAME_ENGINE=docker START_CHECK_SECONDS=1
 
@@ -28,8 +32,12 @@ case "$*" in
     "compose version" | "image inspect"* | *" config --quiet" | *" pull") ;;
     *" down") rm -f "$STATE/running" ;;
     *" up --detach") touch "$STATE/running" ;;
-    *" ps --all --quiet") echo container ;;
+    "compose "*" ps --all --quiet") echo container ;;
     *" logs --tail 30" | *" logs --follow --tail 100" | *" logs --timestamps --tail all --since 2h") ;;
+    "ps --all --quiet --filter "*) [ ! -e "$STATE/running" ] || echo container ;;
+    # Asked by nservd.
+    'inspect --format {"project"'*)
+        echo '{"project":"game-demo","env":[],"status":"running","restarts":0,"pid":1,"started":"2026-01-01T00:00:00Z","health":""}' ;;
     "ps --format"*) [ ! -e "$STATE/running" ] || echo game-demo ;;
     "inspect"*)
         if [ -e "$STATE/broken-world" ] && cmp -s "$STATE/broken-world" "$DATA/game/worlds/world" ||
@@ -55,6 +63,18 @@ SH
 printf '#!/bin/sh\necho "chown $*" >>"$STATE/calls"\n' >"$TMP/bin/chown"
 chmod +x "$TMP/bin"/*
 export DATA
+
+start_daemon() {
+    # Here, only the commands on the saves watch the start of a game.
+    START_CHECK_SECONDS=0 "$APP/bin/nservd" >>"$TMP/daemon" 2>&1 &
+    DAEMON=$!
+    local _
+    for _ in {1..100}; do
+        ! "$APP/nserv" status >/dev/null 2>&1 || return 0
+        sleep 0.05
+    done
+    fail "nservd does not start: $(cat "$TMP/daemon")"
+}
 
 nserv() { "$APP/nserv" "$@" >"$TMP/out" 2>"$TMP/err"; }
 
@@ -85,6 +105,8 @@ last_backup_is() {
 # dir_of <label> [game]: the folder of a save.
 dir_of() { dirname "$(grep -lxF -e "$1" "$TMP/srv/backups/${2:-demo}"/*/.label)"; }
 count() { find "$1" -name '*.tar.gz' | wc -l; }
+
+start_daemon
 
 # An archive can hold the configuration.
 mkdir -p "$DATA/game"
@@ -125,7 +147,7 @@ world_is coop-1
 nserv stop || fail "stop"
 nserv save use demo default || fail "use while stopped"
 [[ ! -e "$STATE/running" ]] || fail "the game was started"
-nserv switch demo || fail "start"
+nserv start demo || fail "start"
 rm "$STATE/running"
 nserv save use demo default || fail "use the active save"
 nserv save use demo coop || fail "use after a crash"
@@ -388,7 +410,7 @@ world_is old
 [[ ! -e "$STATE/running" ]] || fail "restore started a stopped game"
 nothing_tagged
 [[ "$(count "$BACKUPS/default")" -eq 1 ]] || fail "no rotation after a restore"
-nserv switch demo || fail "start after a restore"
+nserv start demo || fail "start after a restore"
 nserv save use demo copy || fail "use after a restore"
 nserv save use demo default || fail "back to the restored save"
 world_is old
@@ -444,7 +466,7 @@ for step in "touch .nserv-loading/cleared" \
     "mv .nserv-loading/files/game/world id game/world id" \
     "mv .nserv-loading/save .nserv-save" \
     "mv .nserv-loading .restore"; do
-    for resume in "save use demo default" "update" "switch demo" "backup demo" "save export demo"; do
+    for resume in "save use demo default" "update" "start demo" "backup create demo" "save export demo"; do
         killed_before "$step" save use demo default
         active_is default
         # shellcheck disable=SC2086
@@ -468,14 +490,14 @@ export START_CHECK_SECONDS=1
 killed_before "touch .nserv-loading/cleared" save use demo default
 backups="$(cd "$BACKUPS" && find . | sort)"
 touch "$STATE/run-fails"
-for command in "update" "backup demo" "save use demo default" "save export demo" "switch demo"; do
+for command in "update" "backup create demo" "save use demo default" "save export demo" "start demo"; do
     # shellcheck disable=SC2086
     refused $command
     [[ ! -e "$STATE/running" ]] || fail "$command started a half-loaded save"
 done
 rm "$STATE/run-fails"
 [[ "$(cd "$BACKUPS" && find . | sort)" == "$backups" ]] || fail "a half-loaded save was backed up"
-nserv switch demo || fail "switch once the loading can be finished"
+nserv start demo || fail "start once the loading can be finished"
 world_is main-4
 
 killed_before "touch .nserv-loading/cleared" save new demo empty
@@ -488,22 +510,42 @@ world_is main-4
 archive="$(basename "$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | sort | tail -n 1)")"
 write_world main-5
 killed_before "touch .nserv-loading/cleared" restore demo "$archive" --yes
-nserv switch demo || fail "switch after an interrupted restore"
+nserv start demo || fail "start after an interrupted restore"
 world_is main-4
+write_world main-3
+
+# nservd repairs by itself what was cut with it, for example by a reboot.
+killed_before "touch .nserv-loading/cleared" save use demo spare
+kill "$DAEMON"
+wait "$DAEMON" || true
+start_daemon
+for _ in {1..100}; do
+    if grep -qx 'operation=' "$TMP/var/state"; then break; fi
+    sleep 0.05
+done
+[[ -e "$STATE/running" ]] || fail "nservd did not repair the change of save"
+active_is spare
+nothing_left
+nserv save use demo default || fail "default after a repair"
+# Both respect the same lock.
+exec 5>"$TMP/var/lock"
+flock 5
+refused stop
+refused save use demo spare
+exec 5>&-
+
 write_world main-3
 for save in spare empty; do nserv save delete demo "$save" --yes || fail "delete $save"; done
 
-# Rotation: per save, and never the last backup.
+# Rotation: per save.
 for day in 1 2 3 4 5 6 7 8 9; do
     cp "$TMP/main.tar.gz" "$BACKUPS/default/2026020$day-050000.tar.gz"
 done
 COPY="$(dir_of copy)"
 before="$(count "$COPY")"
-nserv backup demo || fail "backup"
+nserv backup create demo || fail "backup"
 [[ "$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | wc -l)" -eq 7 ]] || fail "rotation"
 [[ "$(count "$COPY")" -eq "$before" ]] || fail "the rotation touched another save"
-BACKUP_KEEP=0 nserv backup demo || fail "backup without rotation"
-[[ "$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | wc -l)" -eq 1 ]] || fail "the last backup was deleted"
 
 nserv logs demo || fail "logs"
 nserv logs demo --no-follow --timestamps --tail all --since 2h || fail "logs with options"

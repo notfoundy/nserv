@@ -76,7 +76,7 @@ func TestEveryUsedKeyExists(t *testing.T) {
 	for name := range contexts {
 		keys = append(keys, "chatter."+name)
 	}
-	for _, action := range []string{"switch", "stop", "update"} {
+	for _, action := range []string{"start", "stop", "restart", "update"} {
 		keys = append(keys, "command."+action, "confirm."+action, "launch."+action, "failed."+action)
 	}
 	// Keys written in full in the code.

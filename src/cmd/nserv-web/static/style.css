@@ -209,6 +209,9 @@ label { font-weight: 550; }
 [data-copy] { flex: none; min-width: 5.25rem; }
 pre, code { margin: 0; font: 0.8125rem/1.55 ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 .operation pre { margin-top: 0.75rem; color: var(--muted); }
+.operation .row { justify-content: flex-start; }
+.operation .row button { margin-left: auto; }
+.operation p { margin: 0.25rem 0 0; }
 summary { color: var(--muted); font-size: 0.875rem; cursor: pointer; }
 
 .spinner {

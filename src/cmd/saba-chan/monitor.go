@@ -37,7 +37,7 @@ type Monitor struct {
 }
 
 func (m *Monitor) Observe(snap nserv.Snapshot) []Event {
-	// The states seen in the middle of a switch are meaningless; compare once it is over.
+	// The states seen in the middle of an operation are meaningless; compare once it is over.
 	if snap.Busy {
 		return nil
 	}
@@ -103,7 +103,7 @@ func (m *Monitor) Observe(snap nserv.Snapshot) []Event {
 	if first {
 		return nil
 	}
-	// During a switch, the new game says it all.
+	// When another game starts, it says it all.
 	if !started {
 		events = append(events, stopped...)
 	}

@@ -12,7 +12,7 @@ Environment="NSERV_COMMAND=@INSTALL@/nserv" "NSERV_STATE_DIR=@STATE@"
 ExecStart="@INSTALL@/bin/nserv-web"
 Restart=always
 RestartSec=10
-# Restarting the interface must not kill a switch in progress.
+# Restarting the interface must not kill a change of save in progress.
 KillMode=process
 
 [Install]

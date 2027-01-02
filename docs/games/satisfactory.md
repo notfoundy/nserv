@@ -10,7 +10,7 @@
 
 _Server Manager_ → _Add Server_ → VPS IP, port 7777. Stuck on the loading screen? Port 8888 is probably closed.
 
-**Save in-game before a stop, a switch or an update.**
+**Save in-game before a stop, a start of another game or an update.**
 
 ## Saves
 

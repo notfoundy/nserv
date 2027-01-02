@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"slices"
 	"strings"
@@ -117,7 +118,7 @@ func commands() ([]*discordgo.ApplicationCommand, error) {
 			Options:                  options,
 		}
 	}
-	description, localized := describe("command.switch.game")
+	description, localized := describe("command.start.game")
 	game := &discordgo.ApplicationCommandOption{
 		Type:                     discordgo.ApplicationCommandOptionString,
 		Name:                     "game",
@@ -127,7 +128,7 @@ func commands() ([]*discordgo.ApplicationCommand, error) {
 		Autocomplete:             true,
 	}
 	return []*discordgo.ApplicationCommand{
-		command("status"), command("switch", game), command("stop"), command("update"),
+		command("status"), command("start", game), command("stop"), command("restart"), command("update"),
 	}, nil
 }
 
@@ -319,8 +320,8 @@ func (b *Bot) command(i *discordgo.InteractionCreate) {
 // confirmText also tells how many people would be disconnected, if it is known.
 func (b *Bot) confirmText(snap nserv.Snapshot, action, game string) string {
 	active, _ := snap.Active()
-	if action == "switch" && game == active.Name {
-		return b.speaker.Say("confirm.switch_again", Params{"Game": b.display(game)})
+	if action == nserv.Start && game == active.Name {
+		return b.speaker.Say("confirm.start_again", Params{"Game": b.display(game)})
 	}
 	text := b.speaker.Say("confirm."+action, Params{"Game": b.display(game)})
 	if active.Stats == nil || active.Stats.Players == nil {
@@ -343,12 +344,12 @@ func plan(snap nserv.Snapshot, action, game string) (target, refusal string) {
 		return game, "refuse.busy"
 	}
 	active, hasActive := snap.Active()
-	if action == "switch" {
+	if action == nserv.Start {
 		g, ok := snap.Find(game)
 		if !ok {
 			return game, "refuse.unknown_game"
 		}
-		// Switching to the active game starts it again if it crashed, and repairs an interrupted operation.
+		// Starting the active game again helps if it crashed, and repairs an interrupted operation.
 		_, _, interrupted := snap.Interrupted()
 		if g.Name == active.Name && g.State == "running" && !interrupted {
 			return game, "refuse.already_active"
@@ -379,8 +380,9 @@ func (b *Bot) statusText(snap nserv.Snapshot) string {
 }
 
 var interruptedKeys = map[string]string{
-	"switch":  "interrupted.switch",
+	"start":   "interrupted.start",
 	"stop":    "interrupted.stop",
+	"restart": "interrupted.restart",
 	"update":  "interrupted.update",
 	"save":    "interrupted.save",
 	"restore": "interrupted.restore",
@@ -473,34 +475,28 @@ func (b *Bot) launch(guildID string, member *discordgo.Member, action, game stri
 		return "refuse.unknown_game"
 	}
 
-	args := []string{action}
 	switch action {
-	case "switch":
-		args = append(args, game)
-	case "stop", "update":
+	case nserv.Start, nserv.Stop, nserv.Restart, nserv.Update:
 	default:
 		return "confirm.cancelled"
 	}
-	// stop and update act on the active game, which may have changed since the question.
-	if action != "switch" && active.Name != game {
+	// The others act on the active game, which may have changed since the question.
+	if action != nserv.Start && active.Name != game {
 		return "refuse.no_active"
 	}
 
-	announced := make(chan struct{})
-	err := b.nserv.Start(func(err error) {
-		<-announced
-		b.finished(action, game, err)
-	}, args...)
+	record, err := b.nserv.Launch(context.Background(), nserv.Request{
+		Name: action, Game: game, Author: "Discord, " + member.DisplayName(),
+	})
 	if errors.Is(err, nserv.ErrBusy) {
 		return "refuse.busy"
 	}
 	if err != nil {
-		slog.Error("cannot run nserv", "error", err)
+		slog.Error("cannot ask nservd", "error", err)
 		return "failed." + action
 	}
 	slog.Info("operation started", "action", action, "game", game, "user", member.User.ID, "server", guildID)
 	go func() {
-		defer close(announced)
 		for id := range b.cfg.Channels {
 			// Discord can't show a mention where the person is not a member.
 			user := member.DisplayName()
@@ -509,15 +505,26 @@ func (b *Bot) launch(guildID string, member *discordgo.Member, action, game stri
 			}
 			b.send(id, b.speaker.Say("launch."+action, Params{"User": user, "Game": b.display(game)}))
 		}
+		result, err := b.nserv.Follow(context.Background(), record.ID, io.Discard)
+		if err == nil {
+			err = result.Err()
+		}
+		b.finished(action, game, record.ID, result.Result, err)
 	}()
 	return "confirm.accepted"
 }
 
-func (b *Bot) finished(action, game string, err error) {
-	if err != nil {
+func (b *Bot) finished(action, game, id string, result nserv.Result, err error) {
+	switch {
+	case result == nserv.ResultInterrupted:
+		// nservd repairs it, or the next observation tells what to do.
+		slog.Warn("operation interrupted", "action", action, "game", game)
+	case err != nil:
 		slog.Error("operation failed", "action", action, "game", game, "error", err)
-		b.announce(b.failureText(action, game, b.nowText(), err))
-	} else if action == "update" {
+		b.announce(b.failureText(action, game, b.nowText(), b.nserv.OutputPath(id), err))
+	case result == nserv.ResultCancelled:
+		b.announce(b.speaker.Say("done.cancelled", nil) + "\n" + b.nowText())
+	case action == nserv.Update:
 		b.announce(b.speaker.Say("done.update", Params{"Game": b.display(game)}))
 	}
 	select {
@@ -529,7 +536,7 @@ func (b *Bot) finished(action, game string, err error) {
 // These characters would end the code block or the spoiler that hides the details.
 var detailsEscaper = strings.NewReplacer("`", "'", "|", "¦")
 
-func (b *Bot) failureText(action, game, now string, err error) string {
+func (b *Bot) failureText(action, game, now, log string, err error) string {
 	text := b.speaker.Say("failed."+action, Params{"Game": b.display(game)}) + "\n" + now
 	var failure *nserv.OperationError
 	if !errors.As(err, &failure) {
@@ -537,7 +544,7 @@ func (b *Bot) failureText(action, game, now string, err error) string {
 	}
 	// The commands themselves are not for a public channel.
 	if len(failure.Hints) > 0 {
-		text += "\n" + b.speaker.Say("failed.fix", Params{"Log": b.nserv.LogPath})
+		text += "\n" + b.speaker.Say("failed.fix", Params{"Log": log})
 	}
 	if len(failure.Messages) == 0 {
 		return text

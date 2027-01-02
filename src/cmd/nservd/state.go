@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -12,7 +13,7 @@ import (
 	"nserv/internal/nserv"
 )
 
-// state is what the nserv command writes, see cli/lib/state.sh.
+// state is shared with the commands still in Bash, see cli/lib/state.sh.
 type state struct {
 	busy     bool // a command is changing something
 	written  bool // false before the first command
@@ -62,6 +63,10 @@ func readState(dir string) (state, error) {
 			s.wanted = value
 		case "operation":
 			operation.Name = value
+			// Left by an older version.
+			if value == "switch" {
+				operation.Name = nserv.Start
+			}
 		case "target":
 			operation.Game = value
 		}
@@ -70,4 +75,47 @@ func readState(dir string) (state, error) {
 		s.operation = &operation
 	}
 	return s, nil
+}
+
+// writeState needs the lock.
+func writeState(dir, wanted string, operation nserv.Operation) error {
+	content := fmt.Sprintf("wanted=%s\noperation=%s\ntarget=%s\n", wanted, operation.Name, operation.Game)
+	return replaceFile(filepath.Join(dir, "state"), []byte(content))
+}
+
+// replaceFile never leaves a half-written file, even after a power cut.
+func replaceFile(path string, content []byte) error {
+	file, err := os.OpenFile(path+".new", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = file.Write(content)
+	if err = errors.Join(err, file.Sync(), file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(path+".new", path)
+}
+
+// takeLock returns ErrBusy if a command is changing something. Closing the file releases the lock.
+func takeLock(dir string) (*os.File, error) {
+	lock, err := os.OpenFile(filepath.Join(dir, "lock"), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	// readState holds the lock for an instant.
+	for range 4 {
+		err = syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+		if !errors.Is(err, syscall.EWOULDBLOCK) {
+			break
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+	if err != nil {
+		lock.Close()
+		if errors.Is(err, syscall.EWOULDBLOCK) {
+			err = nserv.ErrBusy
+		}
+		return nil, err
+	}
+	return lock, nil
 }

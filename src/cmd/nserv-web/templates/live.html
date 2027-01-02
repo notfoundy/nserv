@@ -28,8 +28,11 @@
 <div class="row">
 <strong>{{.Label}}{{if .Running}}…{{end}}</strong>
 {{if .Running}}<span class="spinner" aria-hidden="true"></span>
-{{else}}<span class="muted">Done</span>{{end}}
+{{with .Step}}<span class="muted">{{.}}</span>{{end}}
+{{if .Nservd}}<button class="quiet" hx-post="/cancel?operation={{.Nservd}}&page={{$page}}" hx-confirm="Cancel? A game that was stopped starts again.">Cancel</button>{{end}}
+{{else}}<span class="muted">{{.Result}}</span>{{end}}
 </div>
+{{with .Author}}<p class="muted">Started by: {{.}}</p>{{end}}
 {{with .Output}}<pre>{{.}}</pre>{{end}}
 </section>{{end}}{{else}}{{with .Elsewhere}}<p class="notice" role="status">{{.}}</p>{{end}}{{end}}
 {{$live := .}}
@@ -37,7 +40,7 @@
 <div class="row">{{template "alert-icon"}}<strong>{{.Text}}</strong></div>
 <p>{{.Advice}}</p>
 {{if or .Start .Backup}}<div class="actions">
-{{range .Start}}<button hx-post="/games/{{.Name}}/switch?page={{$page}}"{{if and $live.Active (ne .Name $live.Active)}} hx-confirm="Stop {{label $live.Active}} and start {{label .Name}}? Players will be disconnected."{{end}}>{{if eq .State "running"}}Keep {{label .Name}} running{{else}}Start {{label .Name}}{{end}}</button>
+{{range .Start}}<button hx-post="/games/{{.Name}}/start?page={{$page}}"{{if and $live.Active (ne .Name $live.Active)}} hx-confirm="Stop {{label $live.Active}} and start {{label .Name}}? Players will be disconnected."{{end}}>{{if eq .State "running"}}Keep {{label .Name}} running{{else}}Start {{label .Name}}{{end}}</button>
 {{end}}{{with .Backup}}<button hx-post="/games/{{.}}/backup?page={{$page}}">Back up {{label .}}</button>
 {{end}}</div>{{end}}
 </section>{{end}}
@@ -102,6 +105,7 @@
 
 {{define "actions"}}<div class="actions">
 {{if .IsActive}}<button hx-post="/update?page={{.Page}}" hx-confirm="Back up, update and restart {{label .Game}}? Players will be disconnected."{{if .Busy}} disabled{{end}}>Update and restart</button>
+<button hx-post="/restart?page={{.Page}}" hx-confirm="Back up and restart {{label .Game}}? Players will be disconnected."{{if .Busy}} disabled{{end}}>Restart</button>
 <button hx-post="/stop?page={{.Page}}" hx-confirm="Stop {{label .Game}}? Players will be disconnected."{{if .Busy}} disabled{{end}}>Stop</button>
-{{else}}<button{{if and .Page (not .Active)}} class="primary"{{end}} hx-post="/games/{{.Game}}/switch?page={{.Page}}"{{if .Active}} hx-confirm="Stop {{label .Active}} and start {{label .Game}}? Players will be disconnected."{{end}}{{if .Busy}} disabled{{end}}>Start</button>{{end}}
+{{else}}<button{{if and .Page (not .Active)}} class="primary"{{end}} hx-post="/games/{{.Game}}/start?page={{.Page}}"{{if .Active}} hx-confirm="Stop {{label .Active}} and start {{label .Game}}? Players will be disconnected."{{end}}{{if .Busy}} disabled{{end}}>Start</button>{{end}}
 </div>{{end}}

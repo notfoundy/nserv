@@ -36,18 +36,21 @@ usage() {
 Usage: nserv <command>
 
   list                       available games (* = active)
-  status [--json]            state of the active game (--json: all games with their players, for scripts)
-  switch <game>              stop and back up the active game, start <game>
+  start <game>               start a game, after stopping and backing up the active one
   stop                       stop and back up the active game
-  update                     back up, update and restart the active game
+  restart                    back up and restart the active game
+  update [--if-empty]        back up, update and restart the active game (--if-empty: unless someone is playing)
+  cancel                     cancel the operation in progress, and go back
+  status [--json]            state of the active game (--json: all games with their players, for scripts)
+  history [--json]           last operations
   logs [game] [--no-follow] [--timestamps] [--tail <lines>|all] [--since <time>]
                              show the logs (default: active game, last 100 lines)
-  backup [game]              back up (default: active game)
+  backup create [game]       back up (default: active game)
   restore <game> <archive>   go back to a backup of the active save
   save <command>             manage the saves of a game, see nserv save
   bot status|logs            look at the Discord bot
   web status|logs            look at the web interface
-  daemon status|logs         look at nservd, which follows the games for both
+  daemon status|logs         look at nservd, which runs all this
 USAGE
 }
 
@@ -59,7 +62,12 @@ main() {
     local command="${1:-help}"
     [[ $# -eq 0 ]] || shift
     case "$command" in
-        list | status | switch | stop | update | logs | backup | restore | save)
+        start | stop | restart | update | cancel | status | history | backup)
+            require_install
+            [[ -x "$BIN_DIR/nserv" ]] || die "nserv is not entirely installed: run ./install.sh in its repo."
+            exec "$BIN_DIR/nserv" "$command" "$@"
+            ;;
+        list | logs | restore | save)
             require_install
             detect_engine
             "cmd_$command" "$@"
@@ -68,7 +76,7 @@ main() {
         web) cmd_web "$@" ;;
         daemon) cmd_daemon "$@" ;;
         help | -h | --help) usage ;;
-        *) usage >&2; exit 1 ;;
+        *) usage >&2; exit 2 ;;
     esac
 }
 

@@ -2,25 +2,26 @@
 
 | Folder               | Content                                             |
 | -------------------- | --------------------------------------------------- |
-| `cli/`               | The `nserv` command, in Bash                        |
+| `cli/`               | The `nserv` command, in Bash for the saves          |
+| `src/cmd/nserv/`     | The rest of the `nserv` command, in Go              |
 | `games/<game>/`      | Definition of each game                             |
-| `src/cmd/nservd/`    | Service that follows the games, in Go               |
+| `src/cmd/nservd/`    | Service that runs the operations, in Go             |
 | `src/cmd/saba-chan/` | Discord bot, in Go                                  |
 | `src/cmd/nserv-web/` | Web interface, in Go with [htmx](https://htmx.org)  |
 | `src/internal/`      | Go packages: games, containers, client of `nservd`… |
 | `proxy/`             | Traefik, for HTTPS                                  |
 | `systemd/`           | Services and nightly update                         |
 
-The bot and the web interface ask `nservd` for the state, the players and the logs, and run `nserv` commands
-for the operations. `cli/` is moving to Go step by step.
+The command, the bot and the web interface ask `nservd` for everything, except the saves: these are still
+commands in Bash. `cli/` is moving to Go step by step. Until then, Bash and Go share the lock and the `state`
+file of `/var/lib/nserv/`, and `cli/lib/loading.sh`.
 
 ## Tests
 
-They need no real game. `src/` needs Go 1.26.
+They need no real game. `saves_test.sh` and `src/` need Go 1.26.
 
 ```sh
 tests/install_test.sh
-tests/update_test.sh
 tests/saves_test.sh
 (cd src && go test ./...)
 ```

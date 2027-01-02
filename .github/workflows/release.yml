@@ -32,7 +32,7 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir dist
-          for name in nservd saba-chan nserv-web; do
+          for name in nserv nservd saba-chan nserv-web; do
             for arch in amd64 arm64; do
               GOOS=linux GOARCH="$arch" go build -trimpath \
                 -ldflags "-s -w -X main.version=$GITHUB_REF_NAME" \

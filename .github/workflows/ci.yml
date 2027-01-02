@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   go:
-    name: nservd, Discord bot and web interface
+    name: nservd, its command, Discord bot and web interface
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -38,10 +38,13 @@ jobs:
       - name: Get the code
         uses: actions/checkout@v7
       - name: Lint the scripts
-        run: shellcheck -x -a cli/nserv install.sh systemd/*.sh tests/*.sh games/*/*.sh
+        run: shellcheck -x -a cli/nserv install.sh cli/lib/loading.sh tests/*.sh games/*/*.sh
       - name: Test install.sh
         run: tests/install_test.sh
-      - name: Test "nserv update" and the nightly check
-        run: tests/update_test.sh
-      - name: Test "nserv save" and the backups
+      - name: Install Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: src/go.mod
+          cache-dependency-path: src/go.sum
+      - name: Test "nserv save" with nservd
         run: tests/saves_test.sh

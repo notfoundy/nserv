@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"path/filepath"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -27,10 +28,26 @@ const (
 	statsKeep = time.Minute
 )
 
+// Config holds the folders of ./install.sh, and what the tests change.
+type Config struct {
+	InstallDir string // definitions of the games
+	ConfigDir  string // settings and passwords
+	DataDir    string // files of the games
+	BackupDir  string
+	StateDir   string
+
+	BackupKeep   int           // per save
+	StartCheck   time.Duration // how long a game is watched after its start
+	TrafficCheck time.Duration // how long the traffic is measured, to guess if someone is playing
+}
+
 type Daemon struct {
-	engine   *engine.Engine
-	games    []games.Game
-	stateDir string
+	base    context.Context // ends with nservd
+	engine  *engine.Engine
+	games   []games.Game
+	config  Config
+	journal journal
+	running sync.WaitGroup // operations
 
 	mu         sync.Mutex
 	containers []engine.Container
@@ -47,15 +64,18 @@ type gameStats struct {
 	stats nserv.Stats
 }
 
-func NewDaemon(e *engine.Engine, list []games.Game, stateDir string) *Daemon {
-	return &Daemon{engine: e, games: list, stateDir: stateDir}
+// NewDaemon returns a Daemon whose operations stop with the context. Call resume next.
+func NewDaemon(ctx context.Context, e *engine.Engine, list []games.Game, config Config) (*Daemon, error) {
+	d := &Daemon{base: ctx, engine: e, games: list, config: config}
+	d.journal.dir, d.journal.resuming = filepath.Join(config.StateDir, nserv.OperationsDir), true
+	return d, d.journal.open()
 }
 
 // read returns what nserv was asked to run, and the containers that exist.
 func (d *Daemon) read(ctx context.Context) (state, []engine.Container, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	current, err := readState(d.stateDir)
+	current, err := readState(d.config.StateDir)
 	if err != nil {
 		return current, nil, err
 	}
@@ -126,6 +146,7 @@ func (d *Daemon) Snapshot(ctx context.Context) (nserv.Snapshot, error) {
 			snap.Operation = &nserv.Operation{Name: snap.Operation.Name}
 		}
 	}
+	d.journal.describe(&snap)
 	return snap, nil
 }
 
@@ -206,15 +227,8 @@ func (d *Daemon) readStats(ctx context.Context) error {
 	if len(own) == 0 {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, statsTimeout)
-	defer cancel()
 	at := time.Now()
-	stats, err := game.Stats(ctx, games.Container{
-		Env: own[0].Env,
-		Exec: func(ctx context.Context, stdin string, args ...string) ([]byte, error) {
-			return d.engine.Exec(ctx, own[0].ID, stdin, args...)
-		},
-	})
+	stats, err := d.ask(ctx, game, own[0])
 	if err != nil {
 		return err
 	}
@@ -226,6 +240,11 @@ func (d *Daemon) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/status", d.status)
 	mux.HandleFunc("GET /v1/games/{game}/logs", d.logs)
+	mux.HandleFunc("POST /v1/operations", d.postOperation)
+	mux.HandleFunc("GET /v1/operations", d.history)
+	mux.HandleFunc("GET /v1/operations/{id}", d.getOperation)
+	mux.HandleFunc("GET /v1/operations/{id}/output", d.output)
+	mux.HandleFunc("POST /v1/operations/{id}/cancel", d.cancelOperation)
 	return mux
 }
 
@@ -236,14 +255,17 @@ func (d *Daemon) status(w http.ResponseWriter, r *http.Request) {
 		answerError(w, http.StatusServiceUnavailable, err)
 		return
 	}
+	answer(w, http.StatusOK, snap)
+}
+
+func answer(w http.ResponseWriter, code int, content any) {
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(snap)
+	w.WriteHeader(code)
+	json.NewEncoder(w).Encode(content)
 }
 
 func answerError(w http.ResponseWriter, code int, err error) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(code)
-	json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	answer(w, code, map[string]string{"error": err.Error()})
 }
 
 // started remembers if something was sent.

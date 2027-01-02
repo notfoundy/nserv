@@ -5,7 +5,6 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -34,7 +33,7 @@ type Live struct {
 	Active    string
 	Busy      bool
 	Operation *Operation
-	Elsewhere string // operation in progress that was not started from here
+	Elsewhere string // command in progress on the saves that was not started from here
 	// Interrupted is nil while something else is running.
 	Interrupted *Interruption
 	Notice      *Notice
@@ -92,11 +91,11 @@ type Page struct {
 
 func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 	live := Live{Notice: notice}
-	if operation, ok := a.lastOperation(); ok {
-		live.Operation = &operation
-	}
 	snap, err := a.snapshot(r.Context())
 	if err != nil {
+		if operation, ok := a.lastSaveCommand(); ok {
+			live.Operation = &operation
+		}
 		live.Error = unavailable(err)
 		// The next refresh must still be about this game.
 		if last := a.lastKnown.Load(); last != nil {
@@ -106,8 +105,9 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 		}
 		return live
 	}
+	live.Operation = a.currentOperation(r.Context(), snap)
 	live.Busy = snap.Busy || (live.Operation != nil && live.Operation.Running)
-	if snap.Busy {
+	if snap.Busy && live.Operation == nil {
 		live.Elsewhere = a.inProgress(snap.Operation)
 	}
 	if !live.Busy {
@@ -127,23 +127,25 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 	return live
 }
 
-// operationTexts are what is said of an operation while it runs, and once it was cut.
+// operationTexts are what is said of an operation while it runs, and once it was cut, before the name of a game.
 var operationTexts = map[string]struct{ running, cut string }{
-	"switch":  {"Switching to %s", "The switch to %s"},
-	"stop":    {"Stopping %s", "The stop of %s"},
-	"update":  {"Updating %s", "The update of %s"},
-	"save":    {"Changing the save of %s", "The change of save of %s"},
-	"restore": {"Restoring a backup of %s", "The restore of a backup of %s"},
+	nserv.Start:   {"Starting", "The start of"},
+	nserv.Stop:    {"Stopping", "The stop of"},
+	nserv.Restart: {"Restarting", "The restart of"},
+	nserv.Update:  {"Updating and restarting", "The update of"},
+	nserv.Backup:  {"Backing up", "The backup of"},
+	"save":        {"Changing the save of", "The change of save of"},
+	"restore":     {"Restoring a backup of", "The restore of a backup of"},
 }
 
 func (a *App) inProgress(operation *nserv.Operation) string {
 	what := "Another operation is running"
 	if operation != nil && operation.Game != "" {
 		if text, ok := operationTexts[operation.Name]; ok {
-			what = fmt.Sprintf(text.running, a.label(operation.Game))
+			what = text.running + " " + a.label(operation.Game)
 		}
 	}
-	return what + ", started from Discord, SSH or the nightly update."
+	return what + ", started from the server."
 }
 
 func (a *App) interruption(snap nserv.Snapshot) *Interruption {
@@ -153,7 +155,7 @@ func (a *App) interruption(snap nserv.Snapshot) *Interruption {
 	}
 	what := "The last operation"
 	if text, ok := operationTexts[operation.Name]; ok && operation.Game != "" {
-		what = fmt.Sprintf(text.cut, a.label(operation.Game))
+		what = text.cut + " " + a.label(operation.Game)
 	}
 	cut := &Interruption{Text: what + " was interrupted"}
 	switch repair {
@@ -189,26 +191,51 @@ func (a *App) live(w http.ResponseWriter, r *http.Request) {
 	a.render(w, http.StatusOK, "live-update", live)
 }
 
-// launch starts a long operation and answers with the live part of the page.
+// launch starts a long command on the saves and answers with the live part of the page.
 func (a *App) launch(w http.ResponseWriter, r *http.Request, label string, args ...string) {
+	a.answerLive(w, r, a.start(label, args...))
+}
+
+func (a *App) answerLive(w http.ResponseWriter, r *http.Request, err error) {
 	var notice *Notice
-	if err := a.start(label, args...); err != nil {
+	if err != nil {
 		notice = &Notice{Text: message(err), Error: true}
 	}
 	a.render(w, http.StatusOK, "live-update", a.liveData(r, r.URL.Query().Get("page"), notice))
 }
 
-func (a *App) stop(w http.ResponseWriter, r *http.Request) { a.launch(w, r, "Stopping", "stop") }
+const webAuthor = "web interface"
 
-func (a *App) update(w http.ResponseWriter, r *http.Request) {
-	a.launch(w, r, "Updating and restarting", "update")
+// operate asks nservd for an operation.
+func (a *App) operate(w http.ResponseWriter, r *http.Request, name, game string) {
+	_, err := a.nserv.Launch(r.Context(), nserv.Request{Name: name, Game: game, Author: webAuthor})
+	a.answerLive(w, r, err)
 }
+
+func (a *App) stop(w http.ResponseWriter, r *http.Request)    { a.operate(w, r, nserv.Stop, "") }
+func (a *App) restart(w http.ResponseWriter, r *http.Request) { a.operate(w, r, nserv.Restart, "") }
+func (a *App) update(w http.ResponseWriter, r *http.Request)  { a.operate(w, r, nserv.Update, "") }
+
+// cancel names the operation: the one of the page may be over, and another one running.
+func (a *App) cancel(w http.ResponseWriter, r *http.Request) {
+	id := r.URL.Query().Get("operation")
+	if !operationID.MatchString(id) {
+		a.renderError(w, http.StatusBadRequest, "This operation does not exist.")
+		return
+	}
+	a.answerLive(w, r, a.nserv.Cancel(r.Context(), id))
+}
+
+var operationID = regexp.MustCompile(`^[0-9a-f.-]+$`)
 
 // dismiss hides the last failure.
 func (a *App) dismiss(w http.ResponseWriter, r *http.Request) {
 	a.operationMu.Lock()
 	if !a.operation.Running {
 		a.operation = Operation{}
+	}
+	if snap := a.lastKnown.Load(); snap != nil && snap.Last != nil {
+		a.dismissed = snap.Last.ID
 	}
 	a.operationMu.Unlock()
 	a.render(w, http.StatusOK, "live-update", a.liveData(r, r.URL.Query().Get("page"), nil))
@@ -230,9 +257,9 @@ func (a *App) knownGame(w http.ResponseWriter, r *http.Request) (string, bool) {
 	return game.Name, true
 }
 
-func (a *App) switchGame(w http.ResponseWriter, r *http.Request) {
+func (a *App) startGame(w http.ResponseWriter, r *http.Request) {
 	if game, ok := a.knownGame(w, r); ok {
-		a.launch(w, r, "Starting "+a.label(game), "switch", game)
+		a.operate(w, r, nserv.Start, game)
 	}
 }
 
@@ -394,7 +421,7 @@ func (a *App) receive(r *http.Request) (file *os.File, filename, name string, er
 
 func (a *App) backup(w http.ResponseWriter, r *http.Request) {
 	if game, ok := a.knownGame(w, r); ok {
-		a.launch(w, r, "Backing up "+a.label(game), "backup", game)
+		a.operate(w, r, nserv.Backup, game)
 	}
 }
 

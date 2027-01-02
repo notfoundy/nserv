@@ -214,7 +214,7 @@ save_use() {
 # An interrupted change of save leaves the active game stopped.
 start_again() {
     load_active
-    repair_switch
+    repair_start
     [[ "$1" == "$WANTED" ]] && ! is_running "$1" || return 0
     begin_operation save "$1"
     # The container of a crashed game is replaced: its restarts would count as a failed start.
@@ -286,7 +286,7 @@ replace_save() {
     loaded="$target_label"
     [[ -z "$tag" ]] || operation=restore loaded="$(basename "$archive")"
     load_active
-    repair_switch
+    repair_start
     ! is_active "$game" || was_active=true
     load_backup_paths "$game"
     ensure_helper

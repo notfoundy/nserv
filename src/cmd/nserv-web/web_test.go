@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"encoding/json"
 	"fmt"
 	"html"
 	"io"
@@ -35,9 +36,9 @@ case "$*" in
 "save export palworld 0123abcd") echo "✗ The save of palworld is empty." >&2; exit 1 ;;
 "save export"*) echo archive ;;
 "save import"*) cat >import ;;
-"stop") echo "» Stopping"; echo "✗ Cannot stop palworld." >&2
+"restore"*) echo "» Stopping"; echo "✗ Cannot stop palworld." >&2
 	printf '→ See <why>:\n  $ nserv logs "a b"\n' >&2; exit 1 ;;
-"update") sleep 1 ;;
+"save use"*) sleep 1 ;;
 esac
 `
 
@@ -48,6 +49,8 @@ type fakeDaemon struct {
 	down  bool
 	state string   // the start of the state, this one if empty: palworld is active, nothing is in progress
 	since []string // asked with the logs
+
+	operations nservtest.Operations
 }
 
 func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +60,14 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.WriteString(w, `{"error":"Docker <is> down"}`)
 	case r.URL.Path == "/v1/status":
 		state := cmp.Or(d.state, `"busy":false,"active":"palworld","operation":null`)
+		if last := d.operations.Last(); last != nil && d.state == "" {
+			content, _ := json.Marshal(last)
+			if last.Result == nserv.ResultRunning {
+				state = `"busy":true,"active":"palworld","operation":` + string(content)
+			} else {
+				state += `,"last":` + string(content)
+			}
+		}
 		fmt.Fprintf(w, `{`+state+`,"games":[
 			{"name":"palworld","label":"Pal & World","icon":"%[1]s/icon.jpg","cover":"%[1]s/cover.jpg","state":"running","health":"healthy","restarts":0,"started":"2027-01-01T10:00:00.5Z","stats":%[2]s},
 			{"name":"windrose","state":"absent","health":"none","restarts":0}]}`, d.dir, d.stats)
@@ -85,7 +96,8 @@ func newSite(t *testing.T) *site {
 		t.Fatal(err)
 	}
 	daemon := &fakeDaemon{dir: dir, stats: `{"players":null,"max":null}`}
-	client := &nserv.Client{Path: path, LogPath: filepath.Join(dir, "log"), Socket: nservtest.Serve(t, daemon)}
+	daemon.operations.Next = daemon
+	client := &nserv.Client{Path: path, LogPath: filepath.Join(dir, "log"), Socket: nservtest.Serve(t, &daemon.operations)}
 	app, err := NewApp(client, NewAuth(testPassword), dir)
 	if err != nil {
 		t.Fatal(err)
@@ -337,21 +349,67 @@ func TestGamePageWithoutState(t *testing.T) {
 
 func TestOperations(t *testing.T) {
 	s := newSite(t)
-	if body := s.post("/update?page=palworld", nil); !strings.Contains(body, "Updating and restarting…") ||
-		!strings.Contains(body, "running=true") || !strings.Contains(body, "disabled") {
+	check := func(body string, wanted ...string) {
+		t.Helper()
+		for _, want := range wanted {
+			if !strings.Contains(body, want) {
+				t.Errorf("%q is missing from %s", want, body)
+			}
+		}
+	}
+	operations := &s.daemon.operations
+	operations.Hold, operations.Output = make(chan struct{}), "» Stopping palworld\n"
+	check(s.post("/update?page=palworld", nil), "Updating and restarting…", "running=true", "disabled", "stopping the game",
+		"» Stopping palworld", `hx-post="/cancel?operation=1&page=palworld"`)
+	check(s.post("/stop", nil), "already running")
+	s.post("/cancel?operation=1", nil)
+	if s.post("/cancel?operation=../x", nil); operations.Cancels() != 1 {
+		t.Errorf("got %d cancellations", operations.Cancels())
+	}
+	close(operations.Hold)
+	response, body := s.do("GET", "/live?game=palworld&running=true", nil, nil)
+	if response.Header.Get("HX-Trigger") != "operation-done" || !strings.Contains(body, "Done") {
+		t.Errorf("the end is not announced: %s", body)
+	}
+
+	for path, want := range map[string]nserv.Request{
+		"/stop": {Name: "stop"}, "/restart": {Name: "restart"}, "/games/windrose/start": {Name: "start", Game: "windrose"},
+		"/games/palworld/backup": {Name: "backup", Game: "palworld"},
+	} {
+		s.post(path, nil)
+		want.Author = webAuthor
+		if got := operations.Requests(); got[len(got)-1] != want {
+			t.Errorf("%s: got %+v", path, got[len(got)-1])
+		}
+	}
+
+	operations.Result = func(record *nserv.Record) {
+		record.Game, record.Author, record.Result = "palworld", "nightly <update>", nserv.ResultFailed
+		record.Messages = []string{"Cannot stop palworld."}
+		record.Hints = []nserv.Hint{{Text: "See <why>:", Command: `nserv logs "a b"`}}
+	}
+	check(s.post("/stop", nil), "Stopping Pal &amp; World failed", "Cannot stop palworld.", "See &lt;why&gt;:",
+		"<code>nserv logs &#34;a b&#34;</code>")
+	if body := s.post("/dismiss", nil); strings.Contains(body, "Cannot stop") {
 		t.Errorf("got %s", body)
 	}
-	if body := s.post("/stop", nil); !strings.Contains(body, "already running") {
+	for result, want := range map[nserv.Result]string{nserv.ResultCancelled: "Cancelled", nserv.ResultSkipped: "Skipped"} {
+		operations.Result = func(record *nserv.Record) { record.Result = result }
+		check(s.post("/update", nil), want)
+	}
+}
+
+// The commands on the saves are still the ones of the nserv command.
+func TestSaveCommands(t *testing.T) {
+	s := newSite(t)
+	if body := s.post("/games/palworld/saves/0123abcd/use", nil); !strings.Contains(body, "running=true") || strings.Contains(body, "/cancel") {
 		t.Errorf("got %s", body)
 	}
 	waitOperation(t, s.app)
-	if response, _ := s.do("GET", "/live?game=palworld&running=true", nil, nil); response.Header.Get("HX-Trigger") != "operation-done" {
-		t.Error("the end is not announced")
-	}
-	s.post("/stop", nil)
+	s.post("/games/palworld/saves/default/restore?backup=20270101-050000.tar.gz", nil)
 	waitOperation(t, s.app)
 	_, body := s.do("GET", "/live", nil, nil)
-	for _, want := range []string{"Stopping failed", "Cannot stop palworld.", "See &lt;why&gt;:", "<code>nserv logs &#34;a b&#34;</code>"} {
+	for _, want := range []string{" failed", "Cannot stop palworld.", "<code>nserv logs &#34;a b&#34;</code>"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("%q is missing from %s", want, body)
 		}
@@ -363,7 +421,7 @@ func TestOperations(t *testing.T) {
 
 func TestInterruption(t *testing.T) {
 	s := newSite(t)
-	const startPalworld, startWindrose = `hx-post="/games/palworld/switch?page="`, `hx-post="/games/windrose/switch?page="`
+	const startPalworld, startWindrose = `hx-post="/games/palworld/start?page="`, `hx-post="/games/windrose/start?page="`
 	const backup = `hx-post="/games/windrose/backup?page="`
 	for _, tt := range []struct {
 		state string
@@ -371,15 +429,17 @@ func TestInterruption(t *testing.T) {
 	}{
 		{`"busy":false,"active":"palworld","operation":{"name":"update","game":"palworld"}`,
 			[]string{"The update of Pal &amp; World was interrupted", startPalworld, "Keep Pal &amp; World running"}},
-		{`"busy":false,"active":"palworld","operation":{"name":"switch","game":"windrose"}`,
-			[]string{"The switch to Windrose was interrupted", startWindrose, "Start Windrose</button>", startPalworld}},
+		{`"busy":false,"active":"palworld","operation":{"name":"start","game":"windrose"}`,
+			[]string{"The start of Windrose was interrupted", startWindrose, "Start Windrose</button>", startPalworld}},
 		{`"busy":false,"active":"","operation":{"name":"stop","game":"windrose"}`,
 			[]string{"The stop of Windrose was interrupted", backup}},
 		{`"busy":false,"active":"","operation":{"name":"stop","game":""}`,
 			[]string{"The last operation was interrupted", "Choose the game"}},
 		{`"busy":true,"active":"palworld","operation":{"name":"update","game":"palworld"}`,
-			[]string{"Updating Pal &amp; World, started from Discord"}},
-		{`"busy":true,"active":"palworld","operation":null`, []string{"Another operation is running, started from Discord"}},
+			[]string{"Updating and restarting Pal &amp; World, started from the server"}},
+		{`"busy":true,"active":"palworld","operation":{"id":"7","name":"start","game":"windrose","step":"backup","author":"Discord <Léa>"}`,
+			[]string{"Starting Windrose…", "backing up", "Discord &lt;Léa&gt;", "/cancel?operation=7"}},
+		{`"busy":true,"active":"palworld","operation":null`, []string{"Another operation is running, started from the server"}},
 	} {
 		s.daemon.state = tt.state
 		_, body := s.do("GET", "/live", nil, nil)
@@ -392,18 +452,11 @@ func TestInterruption(t *testing.T) {
 			t.Errorf("%s: got %s", tt.state, body)
 		}
 	}
-
-	// Once the repair runs, only the repair is shown.
-	s.daemon.state = `"busy":false,"active":"palworld","operation":{"name":"update","game":"palworld"}`
-	if body := s.post("/update", nil); !strings.Contains(body, "Updating and restarting…") || strings.Contains(body, "interrupted") {
-		t.Errorf("got %s", body)
-	}
 }
 
 func TestSaves(t *testing.T) {
 	s := newSite(t)
 	for _, test := range []struct{ path, want string }{
-		{"/games/windrose/switch", "switch windrose"},
 		{"/games/palworld/saves/new?name=My+world+%232", "save new palworld My world #2"},
 		{"/games/palworld/saves/0123abcd/use", "save use palworld 0123abcd"},
 		{"/games/palworld/saves/0123abcd/delete", "save delete palworld 0123abcd --yes"},

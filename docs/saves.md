@@ -2,7 +2,7 @@
 
 - A **save** is a playthrough, such as `default` or `Coop with Ana`. Each game has one active save, the one
   it loads.
-- A **backup** is a dated copy of a save. Every `switch`, `stop`, `update` and change of save makes one.
+- A **backup** is a dated copy of a save. Every `start` of another game, `stop`, `restart`, `update` and change of save makes one.
 
 To load another save, `nserv` stops the game, backs up the active save, puts the other one in its place, then
 starts the game. If it does not start, the previous save is put back.
@@ -48,4 +48,4 @@ name, the restore was interrupted or the game could not be restarted: it is neve
 ## Scripts
 
 `nserv status --json` and `nserv save list --json` print JSON. `--yes` skips the confirmation of `restore` and
-`save delete`. Messages go to stderr, and the exit code is not 0 on failure.
+`save delete`. Messages go to stderr, and the exit code is not 0 on failure, see [how it works](how-it-works.md#exit-codes).

@@ -3,9 +3,10 @@
 # {{.Game}} is the icon of the game and its label in bold.
 
 "command.status" = "Show the state of the game servers"
-"command.switch" = "Stop the active game and start another one"
-"command.switch.game" = "Game to start"
+"command.start" = "Start a game, after stopping and backing up the active one"
+"command.start.game" = "Game to start"
 "command.stop" = "Stop and back up the active game"
+"command.restart" = "Back up and restart the active game"
 "command.update" = "Back up, update and restart the active game"
 
 "button.confirm" = "Confirm"
@@ -36,33 +37,38 @@
 "refuse.unknown_game" = "I don't know that game. Pick one from the list."
 "refuse.already_active" = "{{.Game}} is already active. Look before you ask."
 
-"confirm.switch" = "Switch to {{.Game}}? The active game will be stopped and backed up, and anyone playing will be disconnected."
-"confirm.switch_again" = "Start {{.Game}} again? If it already runs, it stays as it is. Any other running game will be stopped and backed up."
+"confirm.start" = "Start {{.Game}}? The active game will be stopped and backed up, and anyone playing will be disconnected."
+"confirm.start_again" = "Start {{.Game}} again? If it already runs, it stays as it is. Any other running game will be stopped and backed up."
 "confirm.stop" = "Stop and back up {{.Game}}? Anyone playing will be disconnected."
+"confirm.restart" = "Back up and restart {{.Game}}? Anyone playing will be disconnected."
 "confirm.update" = "Back up, update and restart {{.Game}}? Anyone playing will be disconnected."
 "confirm.cancelled" = "Cancelled. Make up your mind next time."
 "confirm.accepted" = "Fine. Follow along in <#{{.Channel}}>."
 
-"launch.switch" = "{{.User}} asked for a switch to {{.Game}}. Fine, I'm on it."
+"launch.start" = "{{.User}} asked me to start {{.Game}}. Fine, I'm on it."
 "launch.stop" = "{{.User}} asked me to stop {{.Game}}. Backing it up first, obviously."
+"launch.restart" = "{{.User}} asked me to restart {{.Game}}. Backing it up first, obviously."
 "launch.update" = "{{.User}} asked for an update of {{.Game}}. Backing it up first, obviously."
 
 "done.update" = "{{.Game}} is updated and restarting. You're welcome."
+"done.cancelled" = "The operation was cancelled. Make up your minds."
 
-"failed.switch" = "The switch to {{.Game}} failed. I'm as annoyed as you are."
+"failed.start" = "The start of {{.Game}} failed. I'm as annoyed as you are."
 "failed.stop" = "Stopping {{.Game}} failed. I'm as annoyed as you are."
+"failed.restart" = "The restart of {{.Game}} failed. I'm as annoyed as you are."
 "failed.update" = "The update of {{.Game}} failed. I'm as annoyed as you are."
 "failed.fix" = "Someone has to fix it on the server. The steps are in `{{.Log}}`."
 
 # What happened, followed by what to do about it.
-"interrupted.switch" = "The switch to {{.Game}} was interrupted. It wasn't me."
+"interrupted.start" = "The start of {{.Game}} was interrupted. It wasn't me."
 "interrupted.stop" = "The stop of {{.Game}} was interrupted. It wasn't me."
+"interrupted.restart" = "The restart of {{.Game}} was interrupted. It wasn't me."
 "interrupted.update" = "The update of {{.Game}} was interrupted. It wasn't me."
 "interrupted.save" = "The change of save of {{.Game}} was interrupted. It wasn't me."
 "interrupted.restore" = "The restore of a backup of {{.Game}} was interrupted. It wasn't me."
 "interrupted.unknown" = "The last operation was interrupted. It wasn't me."
-"repair.pick" = "Pick the game to run with `/switch`."
-"repair.start" = "Use `/switch` with {{.Game}} to repair it."
+"repair.pick" = "Pick the game to run with `/start`."
+"repair.start" = "Use `/start` with {{.Game}} to repair it."
 "repair.backup" = "Someone has to back up {{.Game}}, from the web interface or the server."
 
 "event.starting.1" = "{{.Game}} is starting. It takes the time it takes, staring at me won't help."

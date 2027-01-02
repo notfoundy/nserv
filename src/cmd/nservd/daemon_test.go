@@ -61,7 +61,10 @@ func newMachine(t *testing.T) *machine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	m.daemon = NewDaemon(&engine.Engine{}, list, dir)
+	if m.daemon, err = NewDaemon(t.Context(), &engine.Engine{}, list, Config{StateDir: dir}); err != nil {
+		t.Fatal(err)
+	}
+	m.daemon.resume()
 	m.client = &nserv.Client{Socket: filepath.Join(dir, nserv.SocketName)}
 	listener, err := listen(m.client.Socket)
 	if err != nil {
@@ -119,7 +122,7 @@ func TestStatus(t *testing.T) {
 	// The active game is the one of the state file, even if it crashed.
 	m.write("state", "wanted=vrising\noperation=switch\ntarget=palworld\n")
 	snap = m.status()
-	if snap.ActiveName != "vrising" || snap.Operation == nil || *snap.Operation != (nserv.Operation{Name: "switch", Game: "palworld"}) {
+	if snap.ActiveName != "vrising" || snap.Operation == nil || *snap.Operation != (nserv.Operation{Name: "start", Game: "palworld"}) {
 		t.Errorf("got %+v", snap)
 	}
 	m.write("state", "wanted=\noperation=\ntarget=\n")

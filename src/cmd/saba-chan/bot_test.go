@@ -5,8 +5,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -18,17 +16,11 @@ import (
 	"nserv/internal/nserv/nservtest"
 )
 
-// fakeNserv records its arguments in calls, then runs body.
-func fakeNserv(t *testing.T, body string) (*nserv.Client, string) {
+// fakeNservd answers to the operations, and to the state with this JSON.
+func fakeNservd(t *testing.T, status string) (*nserv.Client, *nservtest.Operations) {
 	t.Helper()
-	dir := t.TempDir()
-	calls := filepath.Join(dir, "calls")
-	path := filepath.Join(dir, "nserv")
-	script := "#!/bin/sh\necho \"$*\" >>'" + calls + "'\n" + body + "\n"
-	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	return &nserv.Client{Path: path, LogPath: filepath.Join(dir, "log")}, calls
+	operations := &nservtest.Operations{Next: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, status) })}
+	return &nserv.Client{Socket: nservtest.Serve(t, operations)}, operations
 }
 
 type transport chan string
@@ -76,7 +68,7 @@ func receive(t *testing.T, sent transport) string {
 }
 
 func member(roles ...string) *discordgo.Member {
-	return &discordgo.Member{User: &discordgo.User{ID: "42"}, Roles: roles}
+	return &discordgo.Member{User: &discordgo.User{ID: "42", Username: "Alice"}, Roles: roles}
 }
 
 func TestStatus(t *testing.T) {
@@ -137,12 +129,12 @@ func TestPlayers(t *testing.T) {
 		if got := bot.phaseText(active); !strings.HasSuffix(got, " "+tt.status) {
 			t.Errorf("got %q, want %q", got, tt.status)
 		}
-		for action, target := range map[string]string{"switch": "b", "stop": "a", "update": "a"} {
+		for action, target := range map[string]string{"start": "b", "stop": "a", "restart": "a", "update": "a"} {
 			if got := bot.confirmText(s, action, target); !strings.HasSuffix(got, tt.question) {
 				t.Errorf("%s: got %q, want %q", action, got, tt.question)
 			}
 		}
-		if got := bot.confirmText(s, "switch", "a"); !strings.Contains(got, "it stays as it is") || strings.Contains(got, "playing") {
+		if got := bot.confirmText(s, "start", "a"); !strings.Contains(got, "it stays as it is") || strings.Contains(got, "playing") {
 			t.Errorf("got %q", got)
 		}
 	}
@@ -158,8 +150,8 @@ func TestInterruptedText(t *testing.T) {
 		operation nserv.Operation
 		want      []string
 	}{
-		{nserv.Operation{Name: "switch", Game: "b"}, []string{"switch to <:game_b:2> **Game B** was interrupted", "Pick the game"}},
-		{nserv.Operation{Name: "update", Game: "a"}, []string{"update of <:game_a:1>", "`/switch` with <:game_a:1>"}},
+		{nserv.Operation{Name: "start", Game: "b"}, []string{"start of <:game_b:2> **Game B** was interrupted", "Pick the game"}},
+		{nserv.Operation{Name: "update", Game: "a"}, []string{"update of <:game_a:1>", "`/start` with <:game_a:1>"}},
 		{nserv.Operation{Name: "stop", Game: "b"}, []string{"stop of <:game_b:2>", "back up <:game_b:2>"}},
 		{nserv.Operation{Name: "stop"}, []string{"The last operation was interrupted", "Pick the game"}},
 	} {
@@ -195,31 +187,31 @@ func TestLaunchPermissions(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			n, calls := fakeNserv(t, "")
+			n, operations := fakeNservd(t, "{}")
 			bot, sent := testBot(t, Config{AllowedRoleIDs: tt.roles}, n)
-			reply := bot.launch(home, tt.member, "switch", "b")
+			reply := bot.launch(home, tt.member, "start", "b")
 			if !tt.allowed {
-				if _, err := os.Stat(calls); reply != "refuse.role" || err == nil {
+				if reply != "refuse.role" || len(operations.Requests()) > 0 {
 					t.Errorf("should be refused, got %q", reply)
 				}
 				return
 			}
-			if message := receive(t, sent); !strings.Contains(message, "asked for a switch to \\u003c:game_b:2\\u003e **Game B**") {
+			if message := receive(t, sent); !strings.Contains(message, "asked me to start \\u003c:game_b:2\\u003e **Game B**") {
 				t.Errorf("unexpected message: %s", message)
 			}
 			<-bot.kick
-			if got, _ := os.ReadFile(calls); string(got) != "switch b\n" {
-				t.Errorf("unexpected call: %q", got)
+			if got := operations.Requests(); len(got) != 1 || got[0] != (nserv.Request{Name: "start", Game: "b", Author: "Discord, Alice"}) {
+				t.Errorf("unexpected request: %+v", got)
 			}
 		})
 	}
 }
 
 func TestLaunchRefusals(t *testing.T) {
-	n, calls := fakeNserv(t, "")
+	n, operations := fakeNservd(t, "{}")
 	bot, _ := testBot(t, Config{}, n)
 	for _, tt := range []struct{ action, game, want string }{
-		{"switch", "../x", "refuse.unknown_game"},
+		{"start", "../x", "refuse.unknown_game"},
 		{"stop", "b", "refuse.no_active"},
 		{"restore", "a", "confirm.cancelled"},
 	} {
@@ -227,22 +219,35 @@ func TestLaunchRefusals(t *testing.T) {
 			t.Errorf("%s %s: got %q", tt.action, tt.game, got)
 		}
 	}
-	if _, err := os.Stat(calls); err == nil {
-		t.Error("nserv should not have been called")
+	if len(operations.Requests()) > 0 {
+		t.Error("nservd should not have been asked")
 	}
 }
 
 func TestLaunchFailureAndBusy(t *testing.T) {
-	n, _ := fakeNserv(t, `sleep 0.3; echo "password=hunter2"; printf '\033[1;31m✗\033[0m Switch cancelled, a is active again.\n' >&2; exit 1`)
+	n, operations := fakeNservd(t, `{"active":"a","games":[{"name":"a","state":"running"},{"name":"b"}]}`)
+	operations.Hold, operations.Output = make(chan struct{}), "password=hunter2"
+	operations.Result = func(record *nserv.Record) {
+		record.Result, record.Messages = nserv.ResultFailed, []string{"Start cancelled, a is active again."}
+	}
 	bot, sent := testBot(t, Config{}, n)
-	bot.launch(home, member(), "switch", "b")
+	bot.launch(home, member(), "start", "b")
 	if got := bot.launch(home, member(), "stop", "a"); got != "refuse.busy" {
 		t.Errorf("expected busy, got %q", got)
 	}
 	receive(t, sent) // launch message
+	close(operations.Hold)
 	failure := receive(t, sent)
-	if !strings.Contains(failure, "Switch cancelled, a is active again.") || strings.Contains(failure, "hunter2") {
+	if !strings.Contains(failure, "Start cancelled, a is active again.") || strings.Contains(failure, "hunter2") {
 		t.Errorf("unexpected message: %s", failure)
+	}
+	<-bot.kick
+
+	operations.Result = func(record *nserv.Record) { record.Result = nserv.ResultCancelled }
+	bot.launch(home, member(), "restart", "a")
+	receive(t, sent)
+	if got := receive(t, sent); !strings.Contains(got, "was cancelled") {
+		t.Errorf("got %s", got)
 	}
 }
 
@@ -256,13 +261,13 @@ func TestPlan(t *testing.T) {
 		snap               nserv.Snapshot
 		target, refusal    string
 	}{
-		{"switch", "switch", "b", running, "b", ""},
-		{"already active", "switch", "a", running, "a", "refuse.already_active"},
-		{"unknown", "switch", "zzz", running, "zzz", "refuse.unknown_game"},
+		{"start", "start", "b", running, "b", ""},
+		{"already active", "start", "a", running, "a", "refuse.already_active"},
+		{"unknown", "start", "zzz", running, "zzz", "refuse.unknown_game"},
 		{"stop", "stop", "", running, "a", ""},
 		{"stop a crashed game", "stop", "", crashed, "a", ""},
-		{"start a crashed game", "switch", "a", crashed, "a", ""},
-		{"repair the active game", "switch", "a", interrupted, "a", ""},
+		{"start a crashed game", "start", "a", crashed, "a", ""},
+		{"repair the active game", "start", "a", interrupted, "a", ""},
 		{"nothing to update", "update", "", snap(game("a", "absent", "none", 0)), "", "refuse.no_active"},
 		{"busy", "stop", "", nserv.Snapshot{Busy: true, Games: running.Games}, "", "refuse.busy"},
 	}
@@ -276,8 +281,8 @@ func TestPlan(t *testing.T) {
 }
 
 func TestFailureTextFitsInAMessage(t *testing.T) {
-	bot, _ := testBot(t, Config{}, &nserv.Client{LogPath: "/var/log"})
-	text := bot.failureText("switch", "a", "Right now: a.", &nserv.OperationError{
+	bot, _ := testBot(t, Config{}, nil)
+	text := bot.failureText("start", "a", "Right now: a.", "/var/log", &nserv.OperationError{
 		Messages: []string{strings.Repeat("é`||", 3000)},
 		Hints:    []nserv.Hint{{Text: "Create it:", Command: "install secret"}},
 		Err:      errors.New("x"),
@@ -345,8 +350,12 @@ func TestObserveRemarks(t *testing.T) {
 
 func TestSeveralServers(t *testing.T) {
 	const away = "20"
-	n, calls := fakeNserv(t, `[ "$1" != update ]`)
-	n.Socket = nservtest.Status(t, `{"active":"a","games":[{"name":"a","label":"Game A","state":"running","health":"healthy"},{"name":"b","label":"Game B","state":"absent"}]}`)
+	n, operations := fakeNservd(t, `{"active":"a","games":[{"name":"a","label":"Game A","state":"running","health":"healthy"},{"name":"b","label":"Game B","state":"absent"}]}`)
+	operations.Result = func(record *nserv.Record) {
+		if record.Name == nserv.Update {
+			record.Result = nserv.ResultFailed
+		}
+	}
 	bot, _ := testBot(t, Config{Channels: map[string]string{home: "1", away: "2"}}, n)
 	bot.now = func() time.Time { return time.Date(2026, 12, 30, 15, 0, 0, 0, time.UTC) }
 	requests := make(chan string, 20)
@@ -385,7 +394,6 @@ func TestSeveralServers(t *testing.T) {
 	}
 	interact := func(guildID string, kind discordgo.InteractionType, data discordgo.InteractionData) {
 		person := member()
-		person.User.Username = "Alice"
 		bot.HandleInteraction(nil, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 			ID: "5", AppID: "6", Token: "token", GuildID: guildID, Member: person, Type: kind, Data: data,
 		}})
@@ -395,8 +403,8 @@ func TestSeveralServers(t *testing.T) {
 	}
 	const callback, homeChannel, awayChannel = "/callback", "/channels/1/messages", "/channels/2/messages"
 
-	click("30", "switch:b")
-	if _, err := os.Stat(calls); err == nil {
+	click("30", "start:b")
+	if len(operations.Requests()) > 0 {
 		t.Error("an unknown server should be ignored")
 	}
 	expect("unknown server")
@@ -405,10 +413,10 @@ func TestSeveralServers(t *testing.T) {
 	interact(away, discordgo.InteractionApplicationCommand, discordgo.ApplicationCommandInteractionData{Name: "status"})
 	expect("status", [2]string{callback, ""}, [2]string{"/webhooks/6/token/messages/@original", "**Game A**"})
 
-	// Everyone is told about a switch, even if one server refuses the message.
-	click(away, "switch:b")
+	// Everyone is told about a start, even if one server refuses the message.
+	click(away, "start:b")
 	<-bot.kick
-	expect("switch", [2]string{callback, "#2"}, [2]string{homeChannel, "Alice asked"}, [2]string{awayChannel, "@42"})
+	expect("start", [2]string{callback, "#2"}, [2]string{homeChannel, "Alice asked"}, [2]string{awayChannel, "@42"})
 
 	click(away, "update:a")
 	<-bot.kick
@@ -433,7 +441,7 @@ func TestAutocomplete(t *testing.T) {
 		bot.HandleInteraction(nil, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
 			ID: "5", AppID: "6", Token: "token", GuildID: home, Member: member(),
 			Type: discordgo.InteractionApplicationCommandAutocomplete,
-			Data: discordgo.ApplicationCommandInteractionData{Name: "switch", Options: []*discordgo.ApplicationCommandInteractionDataOption{
+			Data: discordgo.ApplicationCommandInteractionData{Name: "start", Options: []*discordgo.ApplicationCommandInteractionDataOption{
 				{Name: "game", Type: discordgo.ApplicationCommandOptionString, Value: typed},
 			}},
 		}})

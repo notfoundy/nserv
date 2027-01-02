@@ -46,22 +46,11 @@ is_running() { [[ -n "$1" && " ${RUNNING[*]-} " == *" $1 "* ]]; }
 # For commands that replace the files of a game: it must be stopped, then started again.
 is_active() { [[ "$1" == "$WANTED" ]] || is_running "$1"; }
 
-# Sets OTHERS, every game to stop before running only <game>, or none. The wanted one comes last.
-# shellcheck disable=SC2034
-load_others() {
-    local game
-    OTHERS=()
-    for game in "${RUNNING[@]}"; do
-        [[ "$game" == "${1:-}" || "$game" == "$WANTED" ]] || OTHERS+=("$game")
-    done
-    [[ -z "$WANTED" || "$WANTED" == "${1:-}" ]] || OTHERS+=("$WANTED")
-}
-
-# After an interrupted switch: the new game only starts once the previous one is stopped and backed up.
+# After an interrupted start: the new game only starts once the previous one is stopped and backed up.
 # If it runs, people may already be playing on it.
 # shellcheck disable=SC2153
-switch_can_finish() {
-    [[ "$OPERATION" == switch ]] && is_running "$TARGET" &&
+start_can_finish() {
+    [[ "$OPERATION" == start ]] && is_running "$TARGET" &&
         { [[ "$TARGET" == "$WANTED" ]] || ! is_running "$WANTED"; }
 }
 
@@ -76,43 +65,6 @@ resolve_game() {
     load_active
     [[ -n "$WANTED" ]] || die "No active game: specify one."
     GAME="$WANTED"
-}
-
-# Everything that can fail before the running game has to be stopped.
-prepare() {
-    local env_file
-    env_file="$(game_env_file "$1")"
-    if [[ ! -f "$env_file" ]]; then
-        err "The settings file of $1 is missing."
-        hint "Create it on the server:" "install -m 600 $INSTALL_DIR/games/$1/.env.example $env_file"
-        hint "Then fill in the passwords:" "vim $env_file"
-        exit 1
-    fi
-    load_backup_paths "$1"
-    compose "$1" config --quiet || die "Invalid config for $1."
-    OLD_IMAGES="$(image_ids "$1")"
-    info "Pulling the image for $1"
-    compose "$1" pull || die "Pull failed, nothing was stopped."
-    ensure_helper
-}
-
-# IDs of the local images the game would start with.
-image_ids() {
-    local image
-    while read -r image; do
-        engine image inspect --format '{{.Id}}' "$image" 2>/dev/null || true
-    done < <(sed -n 's/^ *image: *//p' "$INSTALL_DIR/games/$1/compose.yml")
-}
-
-# Removes the images replaced by the pull in "prepare": some contain the whole game.
-remove_old_images() {
-    local id current
-    current="$(image_ids "$1")"
-    for id in $OLD_IMAGES; do
-        if grep -qxF "$id" <<<"$current"; then continue; fi
-        info "Removing the previous image of $1"
-        engine image rm "$id" >/dev/null || err "The previous image of $1 could not be removed."
-    done
 }
 
 start_game() {

@@ -3,21 +3,22 @@
 Saba-chan runs `nserv` for your friends, and announces when a game starts, is ready, stops or crashes. She
 also sees what is done over SSH, within 30 seconds.
 
-| Command          | Effect                                      |
-| ---------------- | ------------------------------------------- |
-| `/status`        | Show the state of every game                |
-| `/switch <game>` | Back up the active game, start another one  |
-| `/stop`          | Stop and back up the active game            |
-| `/update`        | Back up, update and restart the active game |
+| Command         | Effect                                      |
+| --------------- | ------------------------------------------- |
+| `/status`       | Show the state of every game                |
+| `/start <game>` | Back up the active game, start another one  |
+| `/stop`         | Stop and back up the active game            |
+| `/restart`      | Back up and restart the active game         |
+| `/update`       | Back up, update and restart the active game |
 
-The last three ask for a confirmation. Saves and backups are not available from Discord.
+All but `/status` ask for a confirmation. Saves and backups are not available from Discord.
 
 In `/status`, the dot is green when the game is ready, orange while it starts, red when it crashed or does
 not respond, and white when it is stopped. The players are shown if the game tells them, see
 [the web interface](web.md#figures-of-a-game). The confirmations also tell how many people would be
 disconnected.
 
-If a reboot or a kill interrupted an operation, `/status` tells how to repair it.
+If a reboot or a kill interrupted an operation, `/status` tells how to repair it, unless `nservd` already did.
 
 ## Install
 
@@ -39,18 +40,18 @@ If a reboot or a kill interrupted an operation, `/status` tells how to repair it
 
 `./install.sh` updates it with the rest of `nserv`.
 
-The output of the last operation is in `/var/lib/nserv/saba-chan.log`.
+The output of the last operations is in `/var/lib/nserv/operations/`.
 
 ## Settings
 
-In `/etc/nserv/bot.env`. Run `systemctl --user restart saba-chan` after a change: a switch in progress
-continues, but its failure would not be announced.
+In `/etc/nserv/bot.env`. Run `systemctl --user restart saba-chan` after a change: an operation in
+progress continues, but its failure would not be announced.
 
 | Variable          | Role                                                          |
 | ----------------- | ------------------------------------------------------------- |
 | `DISCORD_TOKEN`   | Bot token. Leaked? Reset it in the developer portal           |
 | `CHANNEL_ID`      | Announcement channels, one per server, separated by commas    |
-| `ALLOWED_ROLE_ID` | Roles allowed to switch, stop and update, separated by commas |
+| `ALLOWED_ROLE_ID` | Roles allowed to do more than `/status`, separated by commas  |
 | `BOT_LANG`        | `fr` or `en`                                                  |
 | `TZ`              | Time zone, for the remarks about the time                     |
 

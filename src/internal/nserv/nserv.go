@@ -1,4 +1,5 @@
-// Package nserv talks to nserv: nservd for the state of the games, the nserv command for the operations.
+// Package nserv talks to nserv: nservd for the state of the games and most operations, the nserv command for the
+// saves.
 package nserv
 
 import (
@@ -24,7 +25,11 @@ import (
 // Every answer of nservd comes from the container engine, which has its own limit.
 const statusTimeout = 25 * time.Second
 
-var ErrBusy = errors.New("another operation is already running")
+var (
+	ErrBusy = errors.New("another operation is already running")
+	// ErrDown is in the errors of a Client that cannot reach nservd.
+	ErrDown = errors.New("nservd does not answer")
+)
 
 type Game struct {
 	Name     string `json:"name"`  // its folder, which nserv expects in the commands
@@ -56,18 +61,14 @@ type Figure struct {
 	Value string `json:"value"`
 }
 
-// Operation is a command that changes something. Without Snapshot.Busy, it was interrupted.
-type Operation struct {
-	Name string `json:"name"`
-	Game string `json:"game"`
-}
-
 // Snapshot is the state of all the games, as given by nservd.
 type Snapshot struct {
 	Busy       bool       `json:"busy"`
 	ActiveName string     `json:"active"`
 	Operation  *Operation `json:"operation"`
-	Games      []Game     `json:"games"`
+	// Last is the last finished operation of nservd, nil if there is none.
+	Last  *Record `json:"last,omitempty"`
+	Games []Game  `json:"games"`
 }
 
 func (s Snapshot) Find(name string) (Game, bool) {
@@ -92,7 +93,7 @@ const (
 )
 
 // Interrupted returns the operation that was cut, by a reboot for example, and how to repair it. Its game is
-// empty if it is not installed any more. Same rules as in cmd_status of cli/lib/commands.sh.
+// empty if it is not installed any more.
 func (s Snapshot) Interrupted() (operation Operation, repair Repair, ok bool) {
 	if s.Busy || s.Operation == nil {
 		return Operation{}, RepairPick, false
@@ -103,13 +104,13 @@ func (s Snapshot) Interrupted() (operation Operation, repair Repair, ok bool) {
 		return operation, RepairPick, true
 	case operation.Game == s.ActiveName:
 		return operation, RepairStart, true
-	case operation.Name == "switch":
+	case operation.Name == Start:
 		return operation, RepairPick, true
 	}
 	return operation, RepairBackup, true
 }
 
-// Client reads the state from nservd, and runs the nserv command for the operations, one at a time.
+// Client asks nservd, and runs the nserv command for the saves, one at a time.
 type Client struct {
 	Path    string
 	LogPath string
@@ -150,19 +151,19 @@ func daemonDown(err error) error {
 	return &OperationError{
 		Messages: []string{"nservd, the service that follows the games, does not answer."},
 		Hints:    []Hint{{"Restart it on the server:", "systemctl --user restart nservd"}},
-		Err:      err,
+		Err:      fmt.Errorf("%w: %w", ErrDown, err),
 	}
 }
 
-// get asks nservd. Its errors are OperationErrors.
-func (n *Client) get(ctx context.Context, path string) (*http.Response, error) {
+// do asks nservd. Its errors are OperationErrors, or ErrBusy.
+func (n *Client) do(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
 	client := http.Client{Transport: &http.Transport{
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", n.Socket)
 		},
 	}}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://nservd"+path, nil)
+	request, err := http.NewRequestWithContext(ctx, method, "http://nservd"+path, body)
 	if err != nil {
 		return nil, err
 	}
@@ -170,8 +171,11 @@ func (n *Client) get(ctx context.Context, path string) (*http.Response, error) {
 	if err != nil {
 		return nil, daemonDown(err)
 	}
-	if response.StatusCode != http.StatusOK {
+	if response.StatusCode >= 300 {
 		defer response.Body.Close()
+		if response.StatusCode == http.StatusConflict {
+			return nil, ErrBusy
+		}
 		var failure struct{ Error string }
 		err := fmt.Errorf("nservd answers %s", response.Status)
 		if json.NewDecoder(response.Body).Decode(&failure) != nil || failure.Error == "" {
@@ -182,19 +186,28 @@ func (n *Client) get(ctx context.Context, path string) (*http.Response, error) {
 	return response, nil
 }
 
-func (n *Client) Status(ctx context.Context) (Snapshot, error) {
+// decode reads the JSON answer, unless into is nil.
+func (n *Client) decode(ctx context.Context, method, path string, body io.Reader, into any) error {
 	ctx, cancel := context.WithTimeout(ctx, statusTimeout)
 	defer cancel()
-	var snap Snapshot
-	response, err := n.get(ctx, "/v1/status")
+	response, err := n.do(ctx, method, path, body)
 	if err != nil {
-		return snap, err
+		return err
 	}
 	defer response.Body.Close()
-	if err := json.NewDecoder(response.Body).Decode(&snap); err != nil {
-		return snap, fmt.Errorf("unexpected answer of nservd: %w", err)
+	if into == nil {
+		return nil
 	}
-	return snap, nil
+	if err := json.NewDecoder(response.Body).Decode(into); err != nil {
+		return fmt.Errorf("unexpected answer of nservd: %w", err)
+	}
+	return nil
+}
+
+func (n *Client) Status(ctx context.Context) (Snapshot, error) {
+	var snap Snapshot
+	err := n.decode(ctx, http.MethodGet, "/v1/status", nil, &snap)
+	return snap, err
 }
 
 // Logs returns the lines of a game with their time, all of them if since is zero.
@@ -203,7 +216,7 @@ func (n *Client) Logs(ctx context.Context, game string, since time.Time) (string
 	if !since.IsZero() {
 		path += "?since=" + url.QueryEscape(since.Format(time.RFC3339Nano))
 	}
-	response, err := n.get(ctx, path)
+	response, err := n.do(ctx, http.MethodGet, path, nil)
 	if err != nil {
 		return "", err
 	}
@@ -217,8 +230,8 @@ func (n *Client) Logs(ctx context.Context, game string, since time.Time) (string
 
 // Hint is a command that helps to fix an error. It holds paths of the server, not meant for a public channel.
 type Hint struct {
-	Text    string
-	Command string
+	Text    string `json:"text"`
+	Command string `json:"command"`
 }
 
 // OperationError carries the error messages and the hints printed by nserv.
@@ -232,7 +245,9 @@ func (e *OperationError) Error() string {
 	return fmt.Sprintf("%v: %s", e.Err, strings.Join(e.Messages, " / "))
 }
 
-// Start launches an operation and calls done with its result. It returns ErrBusy if one is running.
+func (e *OperationError) Unwrap() error { return e.Err }
+
+// Start launches a long nserv command and calls done with its result. It returns ErrBusy if one is running.
 func (n *Client) Start(done func(error), args ...string) error {
 	if !n.running.TryLock() {
 		return ErrBusy

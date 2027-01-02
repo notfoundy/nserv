@@ -57,8 +57,8 @@ func TestInterrupted(t *testing.T) {
 		repair     Repair
 		ok         bool
 	}{
-		{"switch", "b", false, RepairPick, true},
-		{"switch", "a", false, RepairStart, true},
+		{"start", "b", false, RepairPick, true},
+		{"start", "a", false, RepairStart, true},
 		{"update", "a", false, RepairStart, true},
 		{"stop", "b", false, RepairBackup, true},
 		{"restore", "b", false, RepairBackup, true},

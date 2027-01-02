@@ -4,7 +4,7 @@ Start games, manage saves, read logs and find out why a game lags, from a browse
 
 ```
 browser ── HTTPS ──> Traefik ──┐
-                               ├──> nserv-web ──> nserv, nservd
+                               ├──> nserv-web ──> nservd, nserv
 browser ── SSH tunnel ─────────┘
 ```
 
@@ -42,10 +42,15 @@ Above the tabs of its page. The processor and the memory are the ones of the who
 `–` means that the game did not answer in the last minute, for example while it starts. `nserv daemon logs`
 tells why, such as a password refused by Satisfactory.
 
+## Operation in progress
+
+Its steps are shown, wherever it was started. _Cancel_ goes back to the previous state, see
+[how it works](how-it-works.md#cancel). A change of save cannot be cancelled.
+
 ## Interrupted operation
 
 After a reboot or a kill, a red box tells which operation was cut. Its button starts the game again, or backs
-it up if it was being stopped. After a switch, choose between the two games. See
+it up if it was being stopped. After a start, choose between the two games. Most of the time, `nservd` repairs it before you see it. See
 [how it works](how-it-works.md#after-a-reboot-or-a-kill).
 
 ## Read the logs
@@ -86,7 +91,8 @@ the lag:
 
 `./install.sh` updates it with the rest of `nserv`, Traefik included.
 
-The output of the last operation is in `/var/lib/nserv/nserv-web.log`.
+The output of the last change of save is in `/var/lib/nserv/nserv-web.log`, and the one of the other
+operations in `/var/lib/nserv/operations/`.
 
 No certificate? See `docker logs nserv-proxy-traefik-1`.
 

@@ -164,9 +164,10 @@ install_updates() {
 # Downloaded before anything is replaced, as the other programs need it.
 install_daemon() {
     write_unit nservd.service
+    mv "$BIN_DIR/nserv.new" "$BIN_DIR/nserv"
     mv "$BIN_DIR/nservd.new" "$BIN_DIR/nservd"
     systemctl --user --quiet enable nservd.service
-    service_restart nservd || die "nservd does not start, so the bot and the web interface cannot work."
+    service_restart nservd || die "nservd does not start, so nserv cannot work."
 }
 
 # install_service <dir> <name> <question>: fails if the user does not want it. The function
@@ -282,13 +283,14 @@ find_release
 install_tools
 create_dirs
 lock
+service_download nserv
 service_download nservd
 deploy
 install_command
 exec 9>&-
 enable_linger
-install_updates
 install_daemon
+install_updates
 install_bot
 install_web
 info "Installation complete."

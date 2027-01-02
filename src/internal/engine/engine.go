@@ -1,4 +1,4 @@
-// Package engine reads the containers with the command of Docker or Podman.
+// Package engine drives the containers with the command of Docker or Podman.
 package engine
 
 import (
@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -20,6 +21,9 @@ const projectLabel = "com.docker.compose.project"
 
 // Engine finds the command by itself. It tries again later if none works, for example during a boot.
 type Engine struct {
+	// Candidates are the commands to try, $GAME_ENGINE or the usual ones if it is empty.
+	Candidates []string
+
 	mu      sync.Mutex
 	command string
 }
@@ -41,7 +45,11 @@ func (e *Engine) find(ctx context.Context) (string, error) {
 	if e.command != "" {
 		return e.command, nil
 	}
-	for _, candidate := range strings.Fields(cmp.Or(os.Getenv("GAME_ENGINE"), "docker podman")) {
+	candidates := e.Candidates
+	if len(candidates) == 0 {
+		candidates = strings.Fields(cmp.Or(os.Getenv("GAME_ENGINE"), "docker podman"))
+	}
+	for _, candidate := range candidates {
 		if exec.CommandContext(ctx, candidate, "compose", "version").Run() == nil {
 			e.command = candidate
 			return candidate, nil
@@ -158,4 +166,35 @@ func (e *Engine) Logs(ctx context.Context, id, since string, w io.Writer) error 
 	// The same writer, to keep the order of the lines.
 	cmd.Stdout, cmd.Stderr = w, w
 	return cmd.Run()
+}
+
+// Command is a command of the engine, such as "compose".
+type Command struct {
+	Args   []string
+	Env    []string // added to the one of this program
+	Stdin  io.Reader
+	Stdout io.Writer
+	Stderr io.Writer
+}
+
+// stopDelay lets the engine clean up after itself when a command is cancelled.
+const stopDelay = 5 * time.Second
+
+// Run runs a command that may be long. The error is an exec.ExitError if the engine reports a failure.
+func (e *Engine) Run(ctx context.Context, c Command) error {
+	cmd, err := e.prepare(ctx, "", c.Args...)
+	if err != nil {
+		return err
+	}
+	cmd.Env = append(os.Environ(), c.Env...)
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Stdin, c.Stdout, c.Stderr
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
+	cmd.WaitDelay = stopDelay
+	if err := cmd.Run(); err != nil {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return err
+	}
+	return nil
 }

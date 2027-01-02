@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# What nserv is asked to run, in $STATE_DIR/state. What really runs is only known by the container engine.
+# What nserv is asked to run, in $STATE_DIR/state, shared with nservd. What really runs is only known by the container engine.
 #
-#   wanted     the active game, even if it crashed. A switch only changes it once the new game runs.
+#   wanted     the active game, even if it crashed. A start only changes it once the new game runs.
 #   operation  the command that is changing something. Still there without a lock: it was interrupted.
 #   target     the game of this command
 
@@ -17,7 +17,8 @@ load_state() {
     while IFS='=' read -r key value; do
         case "$key" in
             wanted) WANTED="$value" ;;
-            operation) OPERATION="$value" ;;
+            # "switch" was left by an older version.
+            operation) OPERATION="${value/#switch/start}" ;;
             target) TARGET="$value" ;;
         esac
     done <"$(state_file)"

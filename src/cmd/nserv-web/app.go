@@ -34,9 +34,14 @@ const (
 //go:embed templates static
 var files embed.FS
 
-// Operation is the last long command started from the interface.
+// Operation is what the pages show of an operation: one of nservd, or a command on the saves started from the
+// interface.
 type Operation struct {
+	Nservd   string // its ID in nservd, empty for a command on the saves
 	Label    string
+	Step     string
+	Author   string // empty if it was started from the interface
+	Result   string // once it ended without an error
 	Running  bool
 	Error    string
 	Hints    []nserv.Hint
@@ -59,7 +64,8 @@ type App struct {
 	lastKnown atomic.Pointer[nserv.Snapshot]
 
 	operationMu sync.Mutex
-	operation   Operation
+	operation   Operation // the last command on the saves
+	dismissed   string    // ID of the operation of nservd whose failure is hidden
 
 	saveMu      sync.Mutex
 	activeSaves map[string]cachedSave
@@ -135,12 +141,14 @@ func (a *App) Handler() http.Handler {
 	private.HandleFunc("GET /monitoring", a.monitoring)
 	private.HandleFunc("POST /logout", a.logout)
 	private.HandleFunc("POST /stop", a.stop)
+	private.HandleFunc("POST /restart", a.restart)
 	private.HandleFunc("POST /update", a.update)
+	private.HandleFunc("POST /cancel", a.cancel)
 	private.HandleFunc("POST /dismiss", a.dismiss)
 	private.HandleFunc("GET /games/{game}", a.game)
 	private.HandleFunc("GET /games/{game}/cover", a.image(func(g nserv.Game) string { return g.Cover }))
 	private.HandleFunc("GET /games/{game}/icon", a.image(func(g nserv.Game) string { return g.Icon }))
-	private.HandleFunc("POST /games/{game}/switch", a.switchGame)
+	private.HandleFunc("POST /games/{game}/start", a.startGame)
 	private.HandleFunc("GET /games/{game}/{tab}", a.game)
 	private.HandleFunc("POST /games/{game}/backup", a.backup)
 	private.HandleFunc("POST /games/{game}/saves/new", a.newSave)
@@ -248,7 +256,11 @@ func (a *App) snapshot(ctx context.Context) (nserv.Snapshot, error) {
 		}
 		return snap, err
 	}
-	a.lastKnown.Store(&snap)
+	before := a.lastKnown.Swap(&snap)
+	// An operation makes a backup, wherever it was started.
+	if snap.Last != nil && (before == nil || before.Last == nil || before.Last.ID != snap.Last.ID) {
+		a.forgetSaves()
+	}
 	return snap, nil
 }
 
@@ -274,7 +286,7 @@ func (a *App) write(ctx context.Context, stdin io.Reader, args ...string) error 
 	return a.nserv.Run(ctx, stdin, io.Discard, args...)
 }
 
-// start launches a long command, followed in the "live" part of the pages.
+// start launches a long command on the saves, followed in the "live" part of the pages.
 func (a *App) start(label string, args ...string) error {
 	a.operationMu.Lock()
 	defer a.operationMu.Unlock()
@@ -300,27 +312,107 @@ func (a *App) start(label string, args ...string) error {
 	return nil
 }
 
-func (a *App) lastOperation() (Operation, bool) {
+const (
+	// doneShown is how long a success stays in the pages.
+	doneShown = 20 * time.Second
+	// failureShown is for the failures of nservd: they stay there after a restart of the interface.
+	failureShown = 24 * time.Hour
+)
+
+// lastSaveCommand is false if there is nothing to show any more.
+func (a *App) lastSaveCommand() (Operation, bool) {
 	a.operationMu.Lock()
 	defer a.operationMu.Unlock()
 	operation := a.operation
 	// A failure stays until the next operation.
 	if operation.Label == "" ||
-		(!operation.Running && operation.Error == "" && time.Since(operation.finished) > 20*time.Second) {
+		(!operation.Running && operation.Error == "" && time.Since(operation.finished) > doneShown) {
 		return Operation{}, false
 	}
 	if operation.Running || operation.Error != "" {
-		operation.Output = tail(a.nserv.LogPath, outputLines)
+		content, _ := os.ReadFile(a.nserv.LogPath)
+		operation.Output = tail(string(content), outputLines)
 	}
+	operation.Result = "Done"
 	return operation, true
 }
 
-func tail(path string, count int) string {
-	content, err := os.ReadFile(path)
+// currentOperation is the one to show: in progress, or the last one for a while.
+func (a *App) currentOperation(ctx context.Context, snap nserv.Snapshot) *Operation {
+	own, hasOwn := a.lastSaveCommand()
+	if hasOwn && own.Running {
+		return &own
+	}
+	if snap.Busy {
+		if snap.Operation == nil || snap.Operation.ID == "" {
+			return nil
+		}
+		operation := a.describe(*snap.Operation)
+		operation.Running = true
+		operation.Output = a.output(ctx, operation.Nservd)
+		return &operation
+	}
+	if last := snap.Last; last != nil && (!hasOwn || last.Ended.After(own.finished)) {
+		if operation, ok := a.ended(ctx, *last); ok {
+			return &operation
+		}
+	}
+	if hasOwn {
+		return &own
+	}
+	return nil
+}
+
+// ended is false if the operation is not worth showing any more. What was cut is told by Live.Interrupted.
+func (a *App) ended(ctx context.Context, record nserv.Record) (Operation, bool) {
+	a.operationMu.Lock()
+	dismissed := a.dismissed == record.ID
+	a.operationMu.Unlock()
+	age := time.Since(record.Ended)
+	operation := a.describe(record.Operation)
+	operation.finished = record.Ended
+	switch record.Result {
+	case nserv.ResultFailed:
+		if dismissed || age > failureShown {
+			return operation, false
+		}
+		operation.Error, operation.Hints = message(record.Err()), record.Hints
+		operation.Output = a.output(ctx, record.ID)
+		return operation, true
+	case nserv.ResultCancelled:
+		operation.Result = "Cancelled"
+	case nserv.ResultSkipped:
+		operation.Result = "Skipped, someone is playing"
+	case nserv.ResultDone:
+		operation.Result = "Done"
+	default:
+		return operation, false
+	}
+	return operation, age <= doneShown
+}
+
+func (a *App) describe(operation nserv.Operation) Operation {
+	shown := Operation{Nservd: operation.ID, Label: "Another operation", Step: operation.Step.Text(), Author: operation.Author}
+	if text, ok := operationTexts[operation.Name]; ok {
+		shown.Label = strings.TrimSpace(text.running + " " + a.label(operation.Game))
+	}
+	if shown.Author == webAuthor {
+		shown.Author = ""
+	}
+	return shown
+}
+
+// output is not worth an error: the rest of the page tells what happens.
+func (a *App) output(ctx context.Context, id string) string {
+	output, err := a.nserv.Output(ctx, id)
 	if err != nil {
 		return ""
 	}
-	lines := strings.Split(strings.TrimSpace(cleanOutput(string(content))), "\n")
+	return tail(output, outputLines)
+}
+
+func tail(content string, count int) string {
+	lines := strings.Split(strings.TrimSpace(cleanOutput(content)), "\n")
 	return strings.Join(lines[max(0, len(lines)-count):], "\n")
 }
 
