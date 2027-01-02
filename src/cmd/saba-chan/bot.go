@@ -163,6 +163,10 @@ func (b *Bot) observe(snap nserv.Snapshot) {
 	}
 
 	for _, event := range b.monitor.Observe(snap) {
+		if event.Kind == EventInterrupted {
+			b.announce(b.interruptedText(snap))
+			continue
+		}
 		text := b.speaker.Say(eventKeys[event.Kind], Params{"Game": b.display(event.Game)})
 		moment := Moment{Now: now, Away: away}
 		switch event.Kind {
@@ -308,8 +312,28 @@ func (b *Bot) command(i *discordgo.InteractionCreate) {
 			b.edit(i, b.speaker.Say(refusal, Params{"Game": b.display(game)}), nil)
 			return
 		}
-		b.edit(i, b.speaker.Say("confirm."+action, Params{"Game": b.display(game)}), b.confirmButtons(action, game))
+		b.edit(i, b.confirmText(snap, action, game), b.confirmButtons(action, game))
 	}
+}
+
+// confirmText also tells how many people would be disconnected, if it is known.
+func (b *Bot) confirmText(snap nserv.Snapshot, action, game string) string {
+	active, _ := snap.Active()
+	if action == "switch" && game == active.Name {
+		return b.speaker.Say("confirm.switch_again", Params{"Game": b.display(game)})
+	}
+	text := b.speaker.Say("confirm."+action, Params{"Game": b.display(game)})
+	if active.Stats == nil || active.Stats.Players == nil {
+		return text
+	}
+	key := "players.many"
+	switch *active.Stats.Players {
+	case 0:
+		key = "players.none"
+	case 1:
+		key = "players.one"
+	}
+	return text + " " + b.speaker.Say(key, Params{"Count": *active.Stats.Players})
 }
 
 // plan checks an action against the current state: it returns the game concerned and, if the action
@@ -324,8 +348,9 @@ func plan(snap nserv.Snapshot, action, game string) (target, refusal string) {
 		if !ok {
 			return game, "refuse.unknown_game"
 		}
-		// Switching to the active game starts it again if it crashed.
-		if g.Name == active.Name && g.State == "running" {
+		// Switching to the active game starts it again if it crashed, and repairs an interrupted operation.
+		_, _, interrupted := snap.Interrupted()
+		if g.Name == active.Name && g.State == "running" && !interrupted {
 			return game, "refuse.already_active"
 		}
 		return game, ""
@@ -347,12 +372,51 @@ func (b *Bot) statusText(snap nserv.Snapshot) string {
 	if snap.Busy {
 		lines = append(lines, b.speaker.Say("status.busy", nil))
 	}
+	if text := b.interruptedText(snap); text != "" {
+		lines = append(lines, text)
+	}
 	return strings.Join(lines, "\n")
+}
+
+var interruptedKeys = map[string]string{
+	"switch":  "interrupted.switch",
+	"stop":    "interrupted.stop",
+	"update":  "interrupted.update",
+	"save":    "interrupted.save",
+	"restore": "interrupted.restore",
+}
+
+var repairKeys = map[nserv.Repair]string{
+	nserv.RepairPick:   "repair.pick",
+	nserv.RepairStart:  "repair.start",
+	nserv.RepairBackup: "repair.backup",
+}
+
+// interruptedText is empty if no operation was interrupted.
+func (b *Bot) interruptedText(snap nserv.Snapshot) string {
+	operation, repair, ok := snap.Interrupted()
+	if !ok {
+		return ""
+	}
+	key := interruptedKeys[operation.Name]
+	if key == "" || operation.Game == "" {
+		key = "interrupted.unknown"
+	}
+	params := Params{"Game": b.display(operation.Game)}
+	return b.speaker.Say(key, params) + " " + b.speaker.Say(repairKeys[repair], params)
 }
 
 func (b *Bot) phaseText(game nserv.Game) string {
 	phase := game.Phase()
-	return phaseDots[phase] + " " + b.speaker.Say(phaseKeys[phase], nil)
+	text := phaseDots[phase] + " " + b.speaker.Say(phaseKeys[phase], nil)
+	if phase != nserv.PhaseReady || game.Stats == nil || game.Stats.Players == nil {
+		return text
+	}
+	players := fmt.Sprint(*game.Stats.Players)
+	if game.Stats.Max != nil {
+		players += fmt.Sprintf("/%d", *game.Stats.Max)
+	}
+	return text + ", " + b.speaker.Say("players.count", Params{"Players": players})
 }
 
 // nowText tells which game people can play on.

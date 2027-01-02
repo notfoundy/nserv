@@ -43,10 +43,13 @@ systemctl --user disable --now nserv-update.timer  # turn off, until the next ./
 
 ## After a reboot or a kill
 
-`nserv status` shows the command that was interrupted.
+`nserv status`, the web interface and `/status` on Discord show the command that was interrupted, and how to
+repair it. The bot also announces it, unless it was restarted at the same time.
 
 - **During a switch**: run `nserv switch <game>` to choose the game. Otherwise the next `update`, `backup` or
   change of save, or the nightly update, keeps the new game if it runs, or restarts the old one.
+- **During an update**: run `nserv switch <game>` to start the game again.
+- **During a stop**: the backup may be missing. Run `nserv backup <game>`.
 - **While loading a save**: the game stays stopped. Run `nserv switch <game>`: it finishes the loading, then
   starts the game. A half-loaded save is never started nor backed up.
 

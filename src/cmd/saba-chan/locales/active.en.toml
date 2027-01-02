@@ -17,6 +17,11 @@
 "phase.unresponsive" = "running, but not responding"
 "phase.crashed" = "crashed"
 
+"players.count" = "{{.Players}} playing"
+"players.none" = "Nobody is playing right now."
+"players.one" = "1 person is playing right now."
+"players.many" = "{{.Count}} people are playing right now."
+
 "status.intro.1" = "Here. I was looking at it anyway."
 "status.intro.2" = "Since you ask."
 "status.busy" = "An operation is in progress."
@@ -32,6 +37,7 @@
 "refuse.already_active" = "{{.Game}} is already active. Look before you ask."
 
 "confirm.switch" = "Switch to {{.Game}}? The active game will be stopped and backed up, and anyone playing will be disconnected."
+"confirm.switch_again" = "Start {{.Game}} again? If it already runs, it stays as it is. Any other running game will be stopped and backed up."
 "confirm.stop" = "Stop and back up {{.Game}}? Anyone playing will be disconnected."
 "confirm.update" = "Back up, update and restart {{.Game}}? Anyone playing will be disconnected."
 "confirm.cancelled" = "Cancelled. Make up your mind next time."
@@ -47,6 +53,17 @@
 "failed.stop" = "Stopping {{.Game}} failed. I'm as annoyed as you are."
 "failed.update" = "The update of {{.Game}} failed. I'm as annoyed as you are."
 "failed.fix" = "Someone has to fix it on the server. The steps are in `{{.Log}}`."
+
+# What happened, followed by what to do about it.
+"interrupted.switch" = "The switch to {{.Game}} was interrupted. It wasn't me."
+"interrupted.stop" = "The stop of {{.Game}} was interrupted. It wasn't me."
+"interrupted.update" = "The update of {{.Game}} was interrupted. It wasn't me."
+"interrupted.save" = "The change of save of {{.Game}} was interrupted. It wasn't me."
+"interrupted.restore" = "The restore of a backup of {{.Game}} was interrupted. It wasn't me."
+"interrupted.unknown" = "The last operation was interrupted. It wasn't me."
+"repair.pick" = "Pick the game to run with `/switch`."
+"repair.start" = "Use `/switch` with {{.Game}} to repair it."
+"repair.backup" = "Someone has to back up {{.Game}}, from the web interface or the server."
 
 "event.starting.1" = "{{.Game}} is starting. It takes the time it takes, staring at me won't help."
 "event.starting.2" = "{{.Game}} is starting. I'll say when it's ready. Not that I was going to wait for it."

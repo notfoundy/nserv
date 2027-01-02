@@ -82,6 +82,33 @@ func (s Snapshot) Find(name string) (Game, bool) {
 // Active returns the game nserv acts on, which may have crashed.
 func (s Snapshot) Active() (Game, bool) { return s.Find(s.ActiveName) }
 
+// Repair is what ends an interrupted operation.
+type Repair int
+
+const (
+	RepairPick   Repair = iota // start any game
+	RepairStart                // start the game of the operation again, which is still the active one
+	RepairBackup               // back up the game of the operation, which is not active any more
+)
+
+// Interrupted returns the operation that was cut, by a reboot for example, and how to repair it. Its game is
+// empty if it is not installed any more. Same rules as in cmd_status of cli/lib/commands.sh.
+func (s Snapshot) Interrupted() (operation Operation, repair Repair, ok bool) {
+	if s.Busy || s.Operation == nil {
+		return Operation{}, RepairPick, false
+	}
+	operation = *s.Operation
+	switch {
+	case operation.Game == "":
+		return operation, RepairPick, true
+	case operation.Game == s.ActiveName:
+		return operation, RepairStart, true
+	case operation.Name == "switch":
+		return operation, RepairPick, true
+	}
+	return operation, RepairBackup, true
+}
+
 // Client reads the state from nservd, and runs the nserv command for the operations, one at a time.
 type Client struct {
 	Path    string

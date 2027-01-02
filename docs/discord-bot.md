@@ -13,7 +13,11 @@ also sees what is done over SSH, within 30 seconds.
 The last three ask for a confirmation. Saves and backups are not available from Discord.
 
 In `/status`, the dot is green when the game is ready, orange while it starts, red when it crashed or does
-not respond, and white when it is stopped.
+not respond, and white when it is stopped. The players are shown if the game tells them, see
+[the web interface](web.md#figures-of-a-game). The confirmations also tell how many people would be
+disconnected.
+
+If a reboot or a kill interrupted an operation, `/status` tells how to repair it.
 
 ## Install
 

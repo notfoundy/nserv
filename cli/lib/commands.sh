@@ -33,7 +33,13 @@ cmd_status() {
             echo "In progress: $OPERATION $TARGET"
         else
             echo "Interrupted: $OPERATION $TARGET"
-            [[ "$OPERATION" != switch ]] || echo "Choose the game to run with: nserv switch <game>"
+            if [[ -n "$TARGET" && "$TARGET" == "$WANTED" ]]; then
+                echo "Repair it with: nserv switch $TARGET"
+            elif [[ -z "$TARGET" || "$OPERATION" == switch ]]; then
+                echo "Choose the game to run with: nserv switch <game>"
+            else
+                echo "Repair it with: nserv backup $TARGET"
+            fi
         fi
     fi
 }
@@ -208,6 +214,8 @@ cmd_backup() {
     ensure_helper
     backup_game "$GAME" || exit 1
     prune_backups "$GAME"
+    # An interrupted stop may have missed its backup. The active game must also be started again.
+    if [[ -n "$OPERATION" && "$GAME" == "$TARGET" && "$GAME" != "$WANTED" ]]; then end_operation; fi
 }
 
 # Sets YES and ARGS from the arguments of a command that asks for a confirmation.

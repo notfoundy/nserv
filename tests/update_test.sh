@@ -103,6 +103,18 @@ update || fail "crashed game"
 printf 'wanted=demo\noperation=update\ntarget=demo\n' >"$TMP/var/state"
 "$APP/nserv" status >"$TMP/out" 2>&1 || fail "text status"
 grep -qx "Interrupted: update demo" "$TMP/out" || fail "the interruption is not shown"
+grep -qx "Repair it with: nserv switch demo" "$TMP/out" || fail "the repair is not shown"
+# The active game must still be started again.
+"$APP/nserv" backup demo >"$TMP/out" 2>&1 || fail "backup after an interrupted update"
+state_is demo update demo
+"$APP/nserv" switch demo >"$TMP/out" 2>&1 || fail "switch after an interrupted update"
+state_is demo "" ""
+printf 'wanted=\noperation=stop\ntarget=demo\n' >"$TMP/var/state"
+"$APP/nserv" status >"$TMP/out" 2>&1 || fail "status after an interrupted stop"
+grep -qx "Repair it with: nserv backup demo" "$TMP/out" || fail "the repair of a stop is not shown"
+"$APP/nserv" backup demo >"$TMP/out" 2>&1 || fail "backup after an interrupted stop"
+state_is "" "" ""
+printf 'wanted=demo\noperation=update\ntarget=demo\n' >"$TMP/var/state"
 update || fail "after an interruption"
 state_is demo "" ""
 

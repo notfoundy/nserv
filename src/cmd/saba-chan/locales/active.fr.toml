@@ -15,6 +15,11 @@
 "phase.unresponsive" = "lancé, mais ne répond pas"
 "phase.crashed" = "planté"
 
+"players.count" = "{{.Players}} en jeu"
+"players.none" = "Personne n'est en jeu en ce moment."
+"players.one" = "1 personne est en jeu en ce moment."
+"players.many" = "{{.Count}} personnes sont en jeu en ce moment."
+
 "status.intro.1" = "Voilà. Je regardais déjà, de toute façon."
 "status.intro.2" = "Puisque tu demandes."
 "status.busy" = "Une opération est en cours."
@@ -30,6 +35,7 @@
 "refuse.already_active" = "{{.Game}} est déjà actif. Regarde avant de demander."
 
 "confirm.switch" = "Passer à {{.Game}} ? Le jeu actif sera arrêté et sauvegardé, et les personnes en jeu seront déconnectées."
+"confirm.switch_again" = "Redémarrer {{.Game}} ? S'il tourne déjà, il reste tel quel. Tout autre jeu lancé sera arrêté et sauvegardé."
 "confirm.stop" = "Arrêter et sauvegarder {{.Game}} ? Les personnes en jeu seront déconnectées."
 "confirm.update" = "Sauvegarder, mettre à jour et redémarrer {{.Game}} ? Les personnes en jeu seront déconnectées."
 "confirm.cancelled" = "Annulé. Décide-toi, la prochaine fois."
@@ -45,6 +51,16 @@
 "failed.stop" = "L'arrêt de {{.Game}} a échoué. Ça m'agace autant que toi."
 "failed.update" = "La mise à jour de {{.Game}} a échoué. Ça m'agace autant que toi."
 "failed.fix" = "Il faut intervenir sur le serveur. La marche à suivre est dans `{{.Log}}`."
+
+"interrupted.switch" = "Le passage à {{.Game}} a été interrompu. Ce n'est pas moi."
+"interrupted.stop" = "L'arrêt de {{.Game}} a été interrompu. Ce n'est pas moi."
+"interrupted.update" = "La mise à jour de {{.Game}} a été interrompue. Ce n'est pas moi."
+"interrupted.save" = "Le changement de sauvegarde de {{.Game}} a été interrompu. Ce n'est pas moi."
+"interrupted.restore" = "Le retour à une ancienne sauvegarde de {{.Game}} a été interrompu. Ce n'est pas moi."
+"interrupted.unknown" = "La dernière opération a été interrompue. Ce n'est pas moi."
+"repair.pick" = "Choisis le jeu à lancer avec `/switch`."
+"repair.start" = "Utilise `/switch` avec {{.Game}} pour réparer ça."
+"repair.backup" = "Quelqu'un doit sauvegarder {{.Game}}, depuis l'interface web ou le serveur."
 
 "event.starting.1" = "{{.Game}} démarre. Ça prend le temps que ça prend, me fixer n'y changera rien."
 "event.starting.2" = "{{.Game}} démarre. Je préviendrai quand ce sera prêt. Ce n'est pas comme si j'allais attendre."

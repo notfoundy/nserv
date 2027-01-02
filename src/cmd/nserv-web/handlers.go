@@ -5,6 +5,7 @@ import (
 	"compress/gzip"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -33,10 +34,30 @@ type Live struct {
 	Active    string
 	Busy      bool
 	Operation *Operation
-	Notice    *Notice
-	Error     string
-	Gauges    []Gauge // not on the page of a game that is not active
-	KPIs      []KPI   // only on the page of a game
+	Elsewhere string // operation in progress that was not started from here
+	// Interrupted is nil while something else is running.
+	Interrupted *Interruption
+	Notice      *Notice
+	Error       string
+	Gauges      []Gauge // not on the page of a game that is not active
+	KPIs        []KPI   // only on the page of a game
+}
+
+// Interruption is an operation that was cut, with the buttons that repair it.
+type Interruption struct {
+	Text   string
+	Advice string
+	Start  []nserv.Game
+	Backup string // name of a game
+}
+
+// ID changes with the content: the page keeps the one it already shows.
+func (i Interruption) ID() string {
+	id := "interrupted"
+	for _, game := range i.Start {
+		id += "-" + game.Name + "-" + game.State
+	}
+	return id + "-" + i.Backup
 }
 
 // Gauge is a current measure of the VPS.
@@ -86,6 +107,12 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 		return live
 	}
 	live.Busy = snap.Busy || (live.Operation != nil && live.Operation.Running)
+	if snap.Busy {
+		live.Elsewhere = a.inProgress(snap.Operation)
+	}
+	if !live.Busy {
+		live.Interrupted = a.interruption(snap)
+	}
 	live.Games = snap.Games
 	if active, ok := snap.Active(); ok {
 		live.Active = active.Name
@@ -98,6 +125,54 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 		live.Gauges = a.gauges()
 	}
 	return live
+}
+
+// operationTexts are what is said of an operation while it runs, and once it was cut.
+var operationTexts = map[string]struct{ running, cut string }{
+	"switch":  {"Switching to %s", "The switch to %s"},
+	"stop":    {"Stopping %s", "The stop of %s"},
+	"update":  {"Updating %s", "The update of %s"},
+	"save":    {"Changing the save of %s", "The change of save of %s"},
+	"restore": {"Restoring a backup of %s", "The restore of a backup of %s"},
+}
+
+func (a *App) inProgress(operation *nserv.Operation) string {
+	what := "Another operation is running"
+	if operation != nil && operation.Game != "" {
+		if text, ok := operationTexts[operation.Name]; ok {
+			what = fmt.Sprintf(text.running, a.label(operation.Game))
+		}
+	}
+	return what + ", started from Discord, SSH or the nightly update."
+}
+
+func (a *App) interruption(snap nserv.Snapshot) *Interruption {
+	operation, repair, ok := snap.Interrupted()
+	if !ok {
+		return nil
+	}
+	what := "The last operation"
+	if text, ok := operationTexts[operation.Name]; ok && operation.Game != "" {
+		what = fmt.Sprintf(text.cut, a.label(operation.Game))
+	}
+	cut := &Interruption{Text: what + " was interrupted"}
+	switch repair {
+	case nserv.RepairBackup:
+		cut.Advice = "Back up the game to finish properly."
+		cut.Backup = operation.Game
+		return cut
+	case nserv.RepairStart:
+		cut.Advice = "Start the game again to finish properly."
+	case nserv.RepairPick:
+		cut.Advice = "Choose the game to run."
+		if game, ok := snap.Find(operation.Game); ok {
+			cut.Start = append(cut.Start, game)
+		}
+	}
+	if active, ok := snap.Active(); ok {
+		cut.Start = append(cut.Start, active)
+	}
+	return cut
 }
 
 func (a *App) home(w http.ResponseWriter, r *http.Request) {

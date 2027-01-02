@@ -60,6 +60,24 @@ func TestObserve(t *testing.T) {
 			snap(restarted(1)), snap(restarted(1)), snap(restarted(1))},
 			[]Event{{EventCrashed, "a"}, {EventRecovered, "a"}}},
 	}
+	cut := func(name, game string, games ...nserv.Game) nserv.Snapshot {
+		s := snap(games...)
+		s.Operation = &nserv.Operation{Name: name, Game: game}
+		return s
+	}
+	busy := cut("update", "a", ready)
+	busy.Busy = true
+	tests = append(tests, []struct {
+		name  string
+		snaps []nserv.Snapshot
+		want  []Event
+	}{
+		{"interruption is announced once", []nserv.Snapshot{snap(ready), busy, cut("update", "a", ready), cut("update", "a", ready)},
+			[]Event{{EventInterrupted, "a"}}},
+		{"interruption before the bot", []nserv.Snapshot{cut("update", "a", ready), cut("update", "a", ready)}, nil},
+		{"another interruption", []nserv.Snapshot{cut("update", "a", ready), cut("stop", "a", ready), snap(ready), cut("stop", "a", ready)},
+			[]Event{{EventInterrupted, "a"}, {EventInterrupted, "a"}}},
+	}...)
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			var m Monitor

@@ -42,6 +42,12 @@ Above the tabs of its page. The processor and the memory are the ones of the who
 `–` means that the game did not answer in the last minute, for example while it starts. `nserv daemon logs`
 tells why, such as a password refused by Satisfactory.
 
+## Interrupted operation
+
+After a reboot or a kill, a red box tells which operation was cut. Its button starts the game again, or backs
+it up if it was being stopped. After a switch, choose between the two games. See
+[how it works](how-it-works.md#after-a-reboot-or-a-kill).
+
 ## Read the logs
 
 The page of a game opens on all its logs, refreshed every 5 seconds, with the time of your browser.

@@ -67,6 +67,12 @@ func TestEveryUsedKeyExists(t *testing.T) {
 	for phase := nserv.PhaseStopped; phase <= nserv.PhaseCrashed; phase++ {
 		keys = append(keys, phaseKeys[phase])
 	}
+	for _, key := range interruptedKeys {
+		keys = append(keys, key)
+	}
+	for _, key := range repairKeys {
+		keys = append(keys, key)
+	}
 	for name := range contexts {
 		keys = append(keys, "chatter."+name)
 	}
@@ -75,7 +81,7 @@ func TestEveryUsedKeyExists(t *testing.T) {
 	}
 	// Keys written in full in the code.
 	files, _ := filepath.Glob("*.go")
-	literal := regexp.MustCompile(`"((?:button|command|confirm|done|failed|nudge|refuse|status)\.[a-z_.]*[a-z])"`)
+	literal := regexp.MustCompile(`"((?:button|command|confirm|done|failed|interrupted|nudge|players|refuse|status)\.[a-z_.]*[a-z])"`)
 	for _, file := range files {
 		source, err := os.ReadFile(file)
 		if err != nil {

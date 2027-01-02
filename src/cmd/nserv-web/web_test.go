@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"fmt"
 	"html"
 	"io"
@@ -45,6 +46,7 @@ type fakeDaemon struct {
 	dir   string
 	stats string
 	down  bool
+	state string   // the start of the state, this one if empty: palworld is active, nothing is in progress
 	since []string // asked with the logs
 }
 
@@ -54,7 +56,8 @@ func (d *fakeDaemon) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		io.WriteString(w, `{"error":"Docker <is> down"}`)
 	case r.URL.Path == "/v1/status":
-		fmt.Fprintf(w, `{"busy":false,"active":"palworld","operation":null,"games":[
+		state := cmp.Or(d.state, `"busy":false,"active":"palworld","operation":null`)
+		fmt.Fprintf(w, `{`+state+`,"games":[
 			{"name":"palworld","label":"Pal & World","icon":"%[1]s/icon.jpg","cover":"%[1]s/cover.jpg","state":"running","health":"healthy","restarts":0,"started":"2027-01-01T10:00:00.5Z","stats":%[2]s},
 			{"name":"windrose","state":"absent","health":"none","restarts":0}]}`, d.dir, d.stats)
 	case r.URL.Path == "/v1/games/palworld/logs":
@@ -354,6 +357,45 @@ func TestOperations(t *testing.T) {
 		}
 	}
 	if body := s.post("/dismiss", nil); strings.Contains(body, "Cannot stop") {
+		t.Errorf("got %s", body)
+	}
+}
+
+func TestInterruption(t *testing.T) {
+	s := newSite(t)
+	const startPalworld, startWindrose = `hx-post="/games/palworld/switch?page="`, `hx-post="/games/windrose/switch?page="`
+	const backup = `hx-post="/games/windrose/backup?page="`
+	for _, tt := range []struct {
+		state string
+		want  []string
+	}{
+		{`"busy":false,"active":"palworld","operation":{"name":"update","game":"palworld"}`,
+			[]string{"The update of Pal &amp; World was interrupted", startPalworld, "Keep Pal &amp; World running"}},
+		{`"busy":false,"active":"palworld","operation":{"name":"switch","game":"windrose"}`,
+			[]string{"The switch to Windrose was interrupted", startWindrose, "Start Windrose</button>", startPalworld}},
+		{`"busy":false,"active":"","operation":{"name":"stop","game":"windrose"}`,
+			[]string{"The stop of Windrose was interrupted", backup}},
+		{`"busy":false,"active":"","operation":{"name":"stop","game":""}`,
+			[]string{"The last operation was interrupted", "Choose the game"}},
+		{`"busy":true,"active":"palworld","operation":{"name":"update","game":"palworld"}`,
+			[]string{"Updating Pal &amp; World, started from Discord"}},
+		{`"busy":true,"active":"palworld","operation":null`, []string{"Another operation is running, started from Discord"}},
+	} {
+		s.daemon.state = tt.state
+		_, body := s.do("GET", "/live", nil, nil)
+		for _, want := range tt.want {
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: %q is missing from %s", tt.state, want, body)
+			}
+		}
+		if strings.Contains(tt.state, `"busy":true`) == strings.Contains(body, "interrupted") {
+			t.Errorf("%s: got %s", tt.state, body)
+		}
+	}
+
+	// Once the repair runs, only the repair is shown.
+	s.daemon.state = `"busy":false,"active":"palworld","operation":{"name":"update","game":"palworld"}`
+	if body := s.post("/update", nil); !strings.Contains(body, "Updating and restarting…") || strings.Contains(body, "interrupted") {
 		t.Errorf("got %s", body)
 	}
 }

@@ -31,8 +31,16 @@
 {{else}}<span class="muted">Done</span>{{end}}
 </div>
 {{with .Output}}<pre>{{.}}</pre>{{end}}
-</section>{{end}}{{else}}{{if .Busy}}<p class="notice" role="status">Another operation is running, started from Discord or SSH.</p>{{end}}{{end}}
+</section>{{end}}{{else}}{{with .Elsewhere}}<p class="notice" role="status">{{.}}</p>{{end}}{{end}}
 {{$live := .}}
+{{with .Interrupted}}<section class="failure" id="{{.ID}}" hx-preserve role="alert">
+<div class="row">{{template "alert-icon"}}<strong>{{.Text}}</strong></div>
+<p>{{.Advice}}</p>
+{{if or .Start .Backup}}<div class="actions">
+{{range .Start}}<button hx-post="/games/{{.Name}}/switch?page={{$page}}"{{if and $live.Active (ne .Name $live.Active)}} hx-confirm="Stop {{label $live.Active}} and start {{label .Name}}? Players will be disconnected."{{end}}>{{if eq .State "running"}}Keep {{label .Name}} running{{else}}Start {{label .Name}}{{end}}</button>
+{{end}}{{with .Backup}}<button hx-post="/games/{{.}}/backup?page={{$page}}">Back up {{label .}}</button>
+{{end}}</div>{{end}}
+</section>{{end}}
 {{if .Page}}{{template "banner" .}}
 {{else if .Games}}
 {{range .Games}}{{if eq .Name $live.Active}}<article class="hero">

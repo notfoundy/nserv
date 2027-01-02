@@ -115,6 +115,72 @@ func TestStatusText(t *testing.T) {
 	}
 }
 
+func number(n int) *int { return &n }
+
+func TestPlayers(t *testing.T) {
+	bot, _ := testBot(t, Config{}, nil)
+	for _, tt := range []struct {
+		health           string
+		stats            *nserv.Stats
+		status, question string
+	}{
+		{"healthy", &nserv.Stats{Players: number(3), Max: number(8)}, "ready, 3/8 playing", "disconnected. 3 people are playing right now."},
+		{"healthy", &nserv.Stats{Players: number(1)}, "ready, 1 playing", "disconnected. 1 person is playing right now."},
+		{"healthy", &nserv.Stats{Players: number(0), Max: number(8)}, "ready, 0/8 playing", "disconnected. Nobody is playing right now."},
+		{"healthy", &nserv.Stats{Max: number(8)}, "ready", "disconnected."},
+		{"healthy", nil, "ready", "disconnected."},
+		{"starting", &nserv.Stats{Max: number(8)}, "starting", "disconnected."},
+	} {
+		active := game("a", "running", tt.health, 0)
+		active.Stats = tt.stats
+		s := snap(active, game("b", "absent", "none", 0))
+		if got := bot.phaseText(active); !strings.HasSuffix(got, " "+tt.status) {
+			t.Errorf("got %q, want %q", got, tt.status)
+		}
+		for action, target := range map[string]string{"switch": "b", "stop": "a", "update": "a"} {
+			if got := bot.confirmText(s, action, target); !strings.HasSuffix(got, tt.question) {
+				t.Errorf("%s: got %q, want %q", action, got, tt.question)
+			}
+		}
+		if got := bot.confirmText(s, "switch", "a"); !strings.Contains(got, "it stays as it is") || strings.Contains(got, "playing") {
+			t.Errorf("got %q", got)
+		}
+	}
+}
+
+func TestInterruptedText(t *testing.T) {
+	bot, sent := testBot(t, Config{}, nil)
+	s := snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
+	if got := bot.interruptedText(s); got != "" {
+		t.Errorf("got %q", got)
+	}
+	for _, tt := range []struct {
+		operation nserv.Operation
+		want      []string
+	}{
+		{nserv.Operation{Name: "switch", Game: "b"}, []string{"switch to <:game_b:2> **Game B** was interrupted", "Pick the game"}},
+		{nserv.Operation{Name: "update", Game: "a"}, []string{"update of <:game_a:1>", "`/switch` with <:game_a:1>"}},
+		{nserv.Operation{Name: "stop", Game: "b"}, []string{"stop of <:game_b:2>", "back up <:game_b:2>"}},
+		{nserv.Operation{Name: "stop"}, []string{"The last operation was interrupted", "Pick the game"}},
+	} {
+		s.Operation = &tt.operation
+		got := bot.statusText(s)
+		for _, want := range tt.want {
+			if !strings.Contains(got, want) {
+				t.Errorf("%+v: %q is missing from %q", tt.operation, want, got)
+			}
+		}
+	}
+
+	s.Operation = nil
+	bot.observe(s)
+	s.Operation = &nserv.Operation{Name: "update", Game: "a"}
+	bot.observe(s)
+	if got := receive(t, sent); !strings.Contains(got, "was interrupted") {
+		t.Errorf("got %s", got)
+	}
+}
+
 func TestLaunchPermissions(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -183,6 +249,8 @@ func TestLaunchFailureAndBusy(t *testing.T) {
 func TestPlan(t *testing.T) {
 	running := snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
 	crashed := snap(game("a", "exited", "none", 0), game("b", "absent", "none", 0))
+	interrupted := running
+	interrupted.Operation = &nserv.Operation{Name: "update", Game: "a"}
 	tests := []struct {
 		name, action, game string
 		snap               nserv.Snapshot
@@ -194,6 +262,7 @@ func TestPlan(t *testing.T) {
 		{"stop", "stop", "", running, "a", ""},
 		{"stop a crashed game", "stop", "", crashed, "a", ""},
 		{"start a crashed game", "switch", "a", crashed, "a", ""},
+		{"repair the active game", "switch", "a", interrupted, "a", ""},
 		{"nothing to update", "update", "", snap(game("a", "absent", "none", 0)), "", "refuse.no_active"},
 		{"busy", "stop", "", nserv.Snapshot{Busy: true, Games: running.Games}, "", "refuse.busy"},
 	}

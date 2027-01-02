@@ -49,3 +49,33 @@ func TestNewClient(t *testing.T) {
 		t.Errorf("unexpected paths: %q, %q, %q", client.Path, client.LogPath, stateDir)
 	}
 }
+
+func TestInterrupted(t *testing.T) {
+	for _, tt := range []struct {
+		name, game string
+		busy       bool
+		repair     Repair
+		ok         bool
+	}{
+		{"switch", "b", false, RepairPick, true},
+		{"switch", "a", false, RepairStart, true},
+		{"update", "a", false, RepairStart, true},
+		{"stop", "b", false, RepairBackup, true},
+		{"restore", "b", false, RepairBackup, true},
+		{"stop", "", false, RepairPick, true},
+		{"update", "a", true, RepairPick, false},
+	} {
+		// Without an active game, an unknown game must not look like the active one.
+		active := "a"
+		if tt.game == "" {
+			active = ""
+		}
+		snap := Snapshot{Busy: tt.busy, ActiveName: active, Operation: &Operation{Name: tt.name, Game: tt.game}}
+		if _, repair, ok := snap.Interrupted(); repair != tt.repair || ok != tt.ok {
+			t.Errorf("%+v: got %v, %v", tt, repair, ok)
+		}
+	}
+	if _, _, ok := (Snapshot{}).Interrupted(); ok {
+		t.Error("nothing was interrupted")
+	}
+}

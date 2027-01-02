@@ -11,6 +11,7 @@ const (
 	EventCrashed
 	EventUnresponsive
 	EventRecovered
+	EventInterrupted // an operation on the game, see Snapshot.Interrupted
 )
 
 type Event struct {
@@ -31,7 +32,8 @@ type tracked struct {
 
 // Monitor turns successive snapshots into events worth announcing.
 type Monitor struct {
-	games map[string]tracked
+	games       map[string]tracked
+	interrupted *nserv.Operation
 }
 
 func (m *Monitor) Observe(snap nserv.Snapshot) []Event {
@@ -89,6 +91,14 @@ func (m *Monitor) Observe(snap nserv.Snapshot) []Event {
 	}
 
 	m.games = next
+	previous := m.interrupted
+	m.interrupted = nil
+	if operation, _, ok := snap.Interrupted(); ok {
+		m.interrupted = &operation
+		if previous == nil || *previous != operation {
+			events = append(events, Event{EventInterrupted, operation.Game})
+		}
+	}
 	// The first snapshot is only a reference: restarting the bot announces nothing.
 	if first {
 		return nil
