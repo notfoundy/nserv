@@ -28,7 +28,7 @@ tests/saves_test.sh
 ## Release
 
 Push a tag such as `v0.1.0`. GitHub Actions runs the tests, then publishes the programs. With a dash, such as
-`v0.1.0-rc1`, it is a trial version: `./install.sh` never suggests it.
+`v0.1.0-rc1`, it is a trial version, marked as such on GitHub.
 
 `./install.sh` only works on a tag, and downloads the programs of that release. To try others, give their
 folder, with a `checksums.txt`: `RELEASE_URL=file:///path ./install.sh`.

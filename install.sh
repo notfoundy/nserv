@@ -83,11 +83,9 @@ find_release() {
     [[ -z "${RELEASE_URL:-}" ]] || return 0
     if ! tag="$(git -C "$ROOT" describe --tags --exact-match 2>/dev/null)"; then
         err "This is not a published version of nserv."
-        # Without the trial versions, such as v1.0.0-rc1.
-        tag="$(git -C "$ROOT" tag --list 'v*' --sort=-version:refname 2>/dev/null |
-            awk '!/-/ && !found { print; found = 1 }')" || true
-        [[ -n "$tag" ]] || die "No version found. Run: git fetch --tags"
-        hint "Use the latest one:" "git checkout $tag && ./install.sh"
+        # The tags of the clone may be old: it must not choose a version by itself.
+        hint "See the latest ones:" "git fetch --tags && git tag --sort=-version:refname | head -n 5"
+        hint "Then install one of them:" "git checkout <version> && ./install.sh"
         exit 1
     fi
     RELEASE_URL="https://github.com/notfoundy/nserv/releases/download/$tag"

@@ -97,14 +97,11 @@ if run_install </dev/null; then fail "a missing checksum should fail"; fi
 git -C "$CLONE" init --quiet
 git -C "$CLONE" -c user.name=test -c user.email=test@example.com commit --quiet --allow-empty --message test
 unset RELEASE_URL
-if run_install </dev/null; then fail "installed without a version"; fi
-grep -q "git fetch --tags" "$TMP/out" || fail "the missing versions are not reported"
-git -C "$CLONE" tag v0.9.0
 git -C "$CLONE" tag v0.10.0
-git -C "$CLONE" tag v0.11.0-rc1
 git -C "$CLONE" -c user.name=test -c user.email=test@example.com commit --quiet --allow-empty --message test
 if run_install </dev/null; then fail "installed between two versions"; fi
-grep -qxF '  $ git checkout v0.10.0 && ./install.sh' "$TMP/out" || fail "the version to install is not given"
+grep -q 'git fetch --tags' "$TMP/out" || fail "how to get a version is missing"
+if grep -q 'v0.10.0' "$TMP/out"; then fail "a version that may be old is suggested"; fi
 git -C "$CLONE" tag v0.12.0
 # shellcheck disable=SC2016
 printf '#!/bin/sh\necho "$*" >>"$CALLS"; exit 1\n' >"$TMP/bin/curl"
