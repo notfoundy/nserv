@@ -2,6 +2,7 @@ package main
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"nserv/internal/nserv"
@@ -20,7 +21,7 @@ func snap(games ...nserv.Game) nserv.Snapshot {
 }
 
 func game(name, state, health string, restarts int) nserv.Game {
-	return nserv.Game{Name: name, State: state, Health: health, Restarts: restarts}
+	return nserv.Game{Name: name, Label: "Game " + strings.ToUpper(name), State: state, Health: health, Restarts: restarts}
 }
 
 func TestObserve(t *testing.T) {

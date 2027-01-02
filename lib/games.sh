@@ -16,6 +16,17 @@ require_game() {
         die "Unknown game: '$1'. See nserv list."
 }
 
+# check_game_info <folder>: what people see of a game, next to its compose.yml.
+check_game_info() {
+    local label=""
+    [[ ! -f "$1/label" ]] || label="$(cat "$1/label")"
+    [[ -n "$label" && "$label" != *[[:cntrl:]]* ]] || die "Missing or invalid label, one line of text: $1/label"
+    [[ -s "$1/icon.jpg" ]] || die "Missing icon: $1/icon.jpg"
+}
+
+game_label() { cat "$INSTALL_DIR/games/$1/label"; }
+game_icon() { echo "$INSTALL_DIR/games/$1/icon.jpg"; }
+
 running_games() {
     local running game
     running="$(engine ps --format '{{.Label "com.docker.compose.project"}}')" || return 1
@@ -52,6 +63,7 @@ load_others() {
 
 # After an interrupted switch: the new game only starts once the previous one is stopped and backed up.
 # If it runs, people may already be playing on it.
+# shellcheck disable=SC2153
 switch_can_finish() {
     [[ "$OPERATION" == switch ]] && is_running "$TARGET" &&
         { [[ "$TARGET" == "$WANTED" ]] || ! is_running "$WANTED"; }

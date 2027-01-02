@@ -123,8 +123,22 @@ func run() error {
 		return err
 	}
 
+	// Everything that shows a game needs its icon, so this comes before the first event.
+	snap, err := client.Status(context.Background())
+	if err != nil {
+		return err
+	}
+	user, err := session.User("@me")
+	if err != nil {
+		return fmt.Errorf("cannot read the account of the bot: %w", err)
+	}
+	icons, err := loadIcons(session, user.ID, snap.Games)
+	if err != nil {
+		return err
+	}
+
 	session.Identify.Intents = discordgo.IntentsGuilds
-	bot := NewBot(cfg, client, session, speaker)
+	bot := NewBot(cfg, client, session, speaker, icons)
 	session.AddHandler(bot.HandleInteraction)
 	if err := session.Open(); err != nil {
 		return fmt.Errorf("cannot connect to Discord: %w", err)

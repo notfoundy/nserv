@@ -23,7 +23,9 @@ const statusTimeout = 20 * time.Second
 var ErrBusy = errors.New("another operation is already running")
 
 type Game struct {
-	Name     string `json:"name"`
+	Name     string `json:"name"`  // its folder, which nserv expects in the commands
+	Label    string `json:"label"` // the name shown to people
+	Icon     string `json:"icon"`  // path of an image
 	State    string `json:"state"`
 	Health   string `json:"health"`
 	Restarts int    `json:"restarts"`

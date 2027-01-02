@@ -12,6 +12,8 @@ source "$ROOT/lib/paths.sh"
 source "$ROOT/lib/log.sh"
 # shellcheck source=lib/engine.sh
 source "$ROOT/lib/engine.sh"
+# shellcheck source=lib/games.sh
+source "$ROOT/lib/games.sh"
 # shellcheck source=lib/systemd.sh
 source "$ROOT/lib/systemd.sh"
 # shellcheck source=lib/service.sh
@@ -94,6 +96,13 @@ create_dirs() {
     create_dir "$DATA_DIR" 700
     create_dir "$BACKUP_DIR" 700
     create_dir "$STATE_DIR" 700
+}
+
+check_games() {
+    local file
+    for file in "$ROOT"/games/*/compose.yml; do
+        check_game_info "$(dirname "$file")"
+    done
 }
 
 # Each item is replaced as a whole, never written in place: a container may be running its start.sh.
@@ -248,6 +257,7 @@ enable_linger() {
 
 [[ $# -eq 0 ]] || die "Usage: ./install.sh"
 require_systemd
+check_games
 install_tools
 create_dirs
 lock

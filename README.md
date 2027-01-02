@@ -154,12 +154,16 @@ Create `games/<game>/` with these files, then run `./install.sh`:
 
 - `compose.yml`: mount `${GAME_DATA_DIR}` with the `:z` option. The settings are in the file
   `${GAME_ENV_FILE}`
+- `label`: the name shown to people, on one line. The name of the folder is the one used in the commands
+- `icon.jpg`: the small square icon of the game in the Steam library, 256 KiB at most
 - `.env.example`: settings, without secrets
 - `backup-paths`: the saves in `/srv/nserv/data/<game>/`, one path per line. Leave out the configuration, and
   check that the game loads the right world after `nserv save new` and `nserv save use`
 - `import.sh`: optional, finds the files of the game in a save that `nserv` did not export, and puts
   them in the layout of `backup-paths`
 - `README.md`: settings and ports to open
+
+Only `import.sh` is optional: `./install.sh` refuses a game without a label or an icon.
 
 Use the publisher's official image, with the `latest` tag if it contains the game. If there is none,
 explain your choice in the game's README and pin the image by digest: the game must then update

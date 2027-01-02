@@ -128,6 +128,14 @@ grep -qx "# new" "$TMP/config/systemd/user/saba-chan.service" && fail "the repo 
 run_install </dev/null || fail "redeployment"
 grep -qx "# new" "$TMP/config/systemd/user/saba-chan.service" || fail "the unit was not updated"
 [[ ! -e "$APP/games/gone" && ! -e "$APP/.new" && ! -e "$APP/.old" ]] || fail "leftovers of the previous version"
+for file in label icon.jpg; do
+    mv "$CLONE/games/palworld/$file" "$TMP/"
+    touch "$APP/games/untouched"
+    if run_install </dev/null; then fail "installed a game without $file"; fi
+    grep -q "games/palworld/$file" "$TMP/out" || fail "the missing $file is not reported"
+    [[ -e "$APP/games/untouched" ]] || fail "the installation was changed despite the missing $file"
+    mv "$TMP/$file" "$CLONE/games/palworld/"
+done
 exec 5>"$TMP/var/lock"
 flock 5
 if run_install </dev/null; then fail "installed during another command"; fi

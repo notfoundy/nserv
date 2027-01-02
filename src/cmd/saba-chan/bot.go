@@ -29,6 +29,7 @@ type Bot struct {
 	monitor Monitor
 	speaker *Speaker
 	chatter *Chatter
+	icons   map[string]string // emoji by game name
 	now     func() time.Time
 	kick    chan struct{}
 
@@ -43,13 +44,14 @@ type Bot struct {
 	uses         map[string][]time.Time // by user ID
 }
 
-func NewBot(cfg Config, client *nserv.Client, session *discordgo.Session, speaker *Speaker) *Bot {
+func NewBot(cfg Config, client *nserv.Client, session *discordgo.Session, speaker *Speaker, icons map[string]string) *Bot {
 	return &Bot{
 		cfg:     cfg,
 		nserv:   client,
 		session: session,
 		speaker: speaker,
 		chatter: NewChatter(speaker),
+		icons:   icons,
 		now:     func() time.Time { return time.Now().In(cfg.Location) },
 		kick:    make(chan struct{}, 1),
 		crashes: make(map[string][]time.Time),
@@ -151,7 +153,7 @@ func (b *Bot) observe(snap nserv.Snapshot) {
 	}
 
 	for _, event := range b.monitor.Observe(snap) {
-		text := b.speaker.Say(eventKeys[event.Kind], Params{"Game": event.Game})
+		text := b.speaker.Say(eventKeys[event.Kind], Params{"Game": b.display(event.Game)})
 		moment := Moment{Now: now, Away: away}
 		switch event.Kind {
 		case EventCrashed:
@@ -168,7 +170,7 @@ func (b *Bot) observe(snap nserv.Snapshot) {
 		b.mu.Lock()
 		lastUse, guildID := b.lastUse, b.lastUseGuild
 		b.mu.Unlock()
-		if nudge := b.chatter.Nudge(now, lastUse, active.Name); nudge != "" {
+		if nudge := b.chatter.Nudge(now, lastUse, b.display(active.Name)); nudge != "" {
 			b.send(guildID, nudge)
 		}
 	}
@@ -197,6 +199,19 @@ func (b *Bot) status(ctx context.Context) (nserv.Snapshot, error) {
 		b.mu.Unlock()
 	}
 	return snap, err
+}
+
+// display returns what people see of a game: its icon and its label.
+func (b *Bot) display(name string) string {
+	b.mu.Lock()
+	game, _ := b.last.Find(name)
+	b.mu.Unlock()
+	// The name is for a game removed from nserv since the question.
+	text := "**" + cmp.Or(game.Label, name) + "**"
+	if icon := b.icons[name]; icon != "" {
+		text = icon + " " + text
+	}
+	return text
 }
 
 // announce sends the message to every server.
@@ -238,8 +253,9 @@ func (b *Bot) autocomplete(i *discordgo.InteractionCreate) {
 	b.mu.Unlock()
 	choices := []*discordgo.ApplicationCommandOptionChoice{}
 	for _, g := range games {
-		if strings.Contains(g.Name, typed) && len(choices) < maxChoices {
-			choices = append(choices, &discordgo.ApplicationCommandOptionChoice{Name: g.Name, Value: g.Name})
+		matches := strings.Contains(g.Name, typed) || strings.Contains(strings.ToLower(g.Label), typed)
+		if matches && len(choices) < maxChoices {
+			choices = append(choices, &discordgo.ApplicationCommandOptionChoice{Name: g.Label, Value: g.Name})
 		}
 	}
 	b.respond(i, discordgo.InteractionApplicationCommandAutocompleteResult,
@@ -279,10 +295,10 @@ func (b *Bot) command(i *discordgo.InteractionCreate) {
 	default:
 		game, refusal := plan(snap, action, gameOption(i))
 		if refusal != "" {
-			b.edit(i, b.speaker.Say(refusal, Params{"Game": game}), nil)
+			b.edit(i, b.speaker.Say(refusal, Params{"Game": b.display(game)}), nil)
 			return
 		}
-		b.edit(i, b.speaker.Say("confirm."+action, Params{"Game": game}), b.confirmButtons(action, game))
+		b.edit(i, b.speaker.Say("confirm."+action, Params{"Game": b.display(game)}), b.confirmButtons(action, game))
 	}
 }
 
@@ -316,7 +332,7 @@ func (b *Bot) statusText(snap nserv.Snapshot) string {
 	}
 	lines := []string{b.speaker.Say("status.intro", nil)}
 	for _, g := range snap.Games {
-		lines = append(lines, fmt.Sprintf("- **%s**: %s", g.Name, b.speaker.Say(phaseKeys[g.Phase()], nil)))
+		lines = append(lines, fmt.Sprintf("- %s: %s", b.display(g.Name), b.speaker.Say(phaseKeys[g.Phase()], nil)))
 	}
 	if snap.Busy {
 		lines = append(lines, b.speaker.Say("status.busy", nil))
@@ -346,7 +362,7 @@ func (b *Bot) button(i *discordgo.InteractionCreate) {
 		reply = b.launch(i.GuildID, i.Member, action, game)
 	}
 	b.respond(i, discordgo.InteractionResponseUpdateMessage, &discordgo.InteractionResponseData{
-		Content:    b.speaker.Say(reply, Params{"Game": game, "Channel": b.cfg.Channels[i.GuildID]}),
+		Content:    b.speaker.Say(reply, Params{"Game": b.display(game), "Channel": b.cfg.Channels[i.GuildID]}),
 		Components: []discordgo.MessageComponent{},
 	})
 }
@@ -398,7 +414,7 @@ func (b *Bot) launch(guildID string, member *discordgo.Member, action, game stri
 			if id == guildID {
 				user = member.User.Mention()
 			}
-			b.send(id, b.speaker.Say("launch."+action, Params{"User": user, "Game": game}))
+			b.send(id, b.speaker.Say("launch."+action, Params{"User": user, "Game": b.display(game)}))
 		}
 	}()
 	return "confirm.accepted"
@@ -409,7 +425,7 @@ func (b *Bot) finished(action, game string, err error) {
 		slog.Error("operation failed", "action", action, "game", game, "error", err)
 		b.announce(b.failureText(action, game, err))
 	} else if action == "update" {
-		b.announce(b.speaker.Say("done.update", Params{"Game": game}))
+		b.announce(b.speaker.Say("done.update", Params{"Game": b.display(game)}))
 	}
 	select {
 	case b.kick <- struct{}{}:
@@ -418,7 +434,7 @@ func (b *Bot) finished(action, game string, err error) {
 }
 
 func (b *Bot) failureText(action, game string, err error) string {
-	text := b.speaker.Say("failed."+action, Params{"Game": game})
+	text := b.speaker.Say("failed."+action, Params{"Game": b.display(game)})
 	var failure *nserv.OperationError
 	if !errors.As(err, &failure) || len(failure.Messages) == 0 {
 		return text

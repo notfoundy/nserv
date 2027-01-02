@@ -57,7 +57,7 @@ func testBot(t *testing.T, cfg Config, client *nserv.Client) (*Bot, transport) {
 	if cfg.Channels == nil {
 		cfg.Channels = map[string]string{home: "1"}
 	}
-	bot := NewBot(cfg, client, session, speaker(t, "en"))
+	bot := NewBot(cfg, client, session, speaker(t, "en"), map[string]string{"a": "<:game_a:1>", "b": "<:game_b:2>"})
 	bot.chatter.intn = func(int) int { return 1 } // no remarks
 	bot.last = snap(game("a", "running", "healthy", 0), game("b", "absent", "none", 0))
 	return bot, sent
@@ -79,7 +79,7 @@ func member(roles ...string) *discordgo.Member {
 }
 
 func TestStatus(t *testing.T) {
-	n, _ := fakeNserv(t, `echo '{"busy":true,"active":"a","operation":null,"games":[{"name":"a","state":"running","health":"healthy","restarts":2}]}'`)
+	n, _ := fakeNserv(t, `echo '{"busy":true,"active":"a","operation":null,"games":[{"name":"a","label":"Game A","state":"running","health":"healthy","restarts":2}]}'`)
 	got, err := n.Status(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestLaunchPermissions(t *testing.T) {
 				}
 				return
 			}
-			if message := receive(t, sent); !strings.Contains(message, "asked for a switch to **b**") {
+			if message := receive(t, sent); !strings.Contains(message, "asked for a switch to \\u003c:game_b:2\\u003e **Game B**") {
 				t.Errorf("unexpected message: %s", message)
 			}
 			<-bot.kick
@@ -230,14 +230,14 @@ func TestObserveRemarks(t *testing.T) {
 	// 2 a.m., with someone around: one nudge, not two.
 	now = time.Date(2027, 1, 6, 1, 59, 0, 0, time.UTC)
 	bot.used(home, "42")
-	step(running, time.Minute, "It's 02:00 and **a** is still running")
+	step(running, time.Minute, "It's 02:00 and \\u003c:game_a:1\\u003e **Game A** is still running")
 	step(running, time.Minute)
 }
 
 func TestSeveralServers(t *testing.T) {
 	const away = "20"
 	n, calls := fakeNserv(t, `case "$1" in
-status) echo '{"active":"a","games":[{"name":"a","state":"running","health":"healthy"},{"name":"b","state":"absent"}]}' ;;
+status) echo '{"active":"a","games":[{"name":"a","label":"Game A","state":"running","health":"healthy"},{"name":"b","label":"Game B","state":"absent"}]}' ;;
 update) exit 1 ;;
 esac`)
 	bot, _ := testBot(t, Config{Channels: map[string]string{home: "1", away: "2"}}, n)
@@ -296,7 +296,7 @@ esac`)
 
 	// Only answered where it was asked, not announced.
 	interact(away, discordgo.InteractionApplicationCommand, discordgo.ApplicationCommandInteractionData{Name: "status"})
-	expect("status", [2]string{callback, ""}, [2]string{"/webhooks/6/token/messages/@original", "**a**"})
+	expect("status", [2]string{callback, ""}, [2]string{"/webhooks/6/token/messages/@original", "**Game A**"})
 
 	// Everyone is told about a switch, even if one server refuses the message.
 	click(away, "switch:b")
@@ -307,7 +307,7 @@ esac`)
 	<-bot.kick
 	expect("failed update", [2]string{callback, "#2"},
 		[2]string{homeChannel, "Alice asked"}, [2]string{awayChannel, "@42"},
-		[2]string{homeChannel, "**a**"}, [2]string{awayChannel, "**a**"})
+		[2]string{homeChannel, "**Game A**"}, [2]string{awayChannel, "**Game A**"})
 
 	// A nudge follows a recent command, possibly a status: it stays on the server of that command.
 	bot.last = snap(game("a", "running", "healthy", 0))
@@ -317,4 +317,22 @@ esac`)
 	bot.chatter.intn = func(int) int { return 0 }
 	bot.observe(bot.last)
 	expect("nudge", [2]string{awayChannel, "02:00"})
+}
+
+func TestAutocomplete(t *testing.T) {
+	bot, sent := testBot(t, Config{}, nil)
+	bot.last.Games = []nserv.Game{{Name: "vrising", Label: "V Rising"}, {Name: "palworld", Label: "Palworld"}}
+	for _, typed := range []string{"v r", "V Rising", "vris"} {
+		bot.HandleInteraction(nil, &discordgo.InteractionCreate{Interaction: &discordgo.Interaction{
+			ID: "5", AppID: "6", Token: "token", GuildID: home, Member: member(),
+			Type: discordgo.InteractionApplicationCommandAutocomplete,
+			Data: discordgo.ApplicationCommandInteractionData{Name: "switch", Options: []*discordgo.ApplicationCommandInteractionDataOption{
+				{Name: "game", Type: discordgo.ApplicationCommandOptionString, Value: typed},
+			}},
+		}})
+		got := receive(t, sent)
+		if !strings.Contains(got, `"name":"V Rising"`) || !strings.Contains(got, `"value":"vrising"`) || strings.Contains(got, "Palworld") {
+			t.Errorf("%q: unexpected choices: %s", typed, got)
+		}
+	}
 }

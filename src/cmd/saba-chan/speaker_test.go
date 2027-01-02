@@ -101,7 +101,7 @@ func TestEveryUsedKeyExists(t *testing.T) {
 func TestSay(t *testing.T) {
 	s := speaker(t, "fr")
 	s.intn = func(n int) int { return n - 1 }
-	if got := s.Say("event.ready", Params{"Game": "a"}); got != "**a** est prêt. Allez, ne le fais pas attendre." {
+	if got := s.Say("event.ready", Params{"Game": "**A**"}); got != "**A** est prêt. Allez, ne le fais pas attendre." {
 		t.Errorf("got %q", got)
 	}
 	if got := s.Say("confirm.accepted", Params{"Channel": "12"}); !strings.Contains(got, "<#12>") {

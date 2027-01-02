@@ -14,6 +14,10 @@ The last three ask for a confirmation. Saba-chan also announces in a channel of 
 Discord server when a game starts, is ready, stops, crashes or recovers, including after a command
 run over SSH (checked every 30 s). Now and then, she adds a remark of her own.
 
+Games are shown with their `label` and `icon.jpg`, from `games/<game>/`. When the bot starts, it sends the
+new icons to Discord as emojis of the application: they work in every server, without any permission. It
+does not start if that fails.
+
 `logs`, `backup`, `restore` and `save` are only available over SSH.
 
 ## Create the bot on Discord
