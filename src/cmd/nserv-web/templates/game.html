@@ -9,6 +9,7 @@
 {{end}}</nav>
 {{template "tab" .}}
 </main>
+<script src="/static/live.js?v={{assets}}"></script>
 </body>
 </html>{{end}}
 
@@ -42,6 +43,7 @@
 <form class="inline" hx-post="/games/{{$.Game}}/saves/{{.ID}}/rename">
 <input name="name" value="{{.Label}}" required maxlength="50" autocomplete="off" aria-label="New name of {{.Label}}">
 <button>Rename</button>
+<p class="form-error" role="alert"></p>
 </form></details>
 </article>
 {{end}}
@@ -49,6 +51,7 @@
 <label for="new-name">New save (empty world)</label>
 <input id="new-name" name="name" required maxlength="50" autocomplete="off" placeholder="Save name">
 <button>Create</button>
+<p class="form-error" role="alert"></p>
 </form>
 <form class="inline" hx-post="/games/{{.Game}}/saves/import" hx-encoding="multipart/form-data" hx-disabled-elt="find button">
 <label for="import-name">Import a save</label>
@@ -56,7 +59,10 @@
 <input type="file" name="file" accept=".zip,.gz" required aria-label="Save, as a .zip or .tar.gz file">
 <button>Import</button>
 <span class="sending muted">Sending…</span>
+<p class="form-error" role="alert"></p>
 </form>{{end}}
+
+{{define "form-error"}}{{.}}{{end}}
 
 {{define "logs"}}{{if .Logs}}<div class="logs" tabindex="0"><pre>{{.Logs}}</pre></div>
 {{else}}<p class="muted">No logs: the game is stopped.</p>{{end}}{{end}}

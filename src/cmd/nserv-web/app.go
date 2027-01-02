@@ -41,9 +41,13 @@ type Operation struct {
 	Label    string
 	Running  bool
 	Error    string
+	Hints    []nserv.Hint
 	Output   string
 	finished time.Time
 }
+
+// ID tells two failures apart in the page, which keeps the one it already shows.
+func (o Operation) ID() int64 { return o.finished.UnixMilli() }
 
 type App struct {
 	nserv     *nserv.Client
@@ -293,6 +297,10 @@ func (a *App) start(label string, args ...string) error {
 		if err != nil {
 			slog.Error("operation failed", "operation", label, "error", err)
 			a.operation.Error = message(err)
+			var failure *nserv.OperationError
+			if errors.As(err, &failure) {
+				a.operation.Hints = failure.Hints
+			}
 		}
 	}, args...)
 	if err != nil {
@@ -336,14 +344,14 @@ func cleanOutput(s string) string {
 	return strings.Join(lines, "\n")
 }
 
-// message is what the visitor sees.
+// message is what the visitor sees, with one error per line.
 func message(err error) string {
 	var failure *nserv.OperationError
 	switch {
 	case errors.Is(err, nserv.ErrBusy):
 		return "Another operation is already running."
 	case errors.As(err, &failure) && len(failure.Messages) > 0:
-		return strings.Join(failure.Messages, " ")
+		return strings.Join(failure.Messages, "\n")
 	}
 	slog.Error("unexpected error", "error", err)
 	return fmt.Sprintf("nserv failed: %v", err)

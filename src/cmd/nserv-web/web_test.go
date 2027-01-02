@@ -32,7 +32,8 @@ case "$*" in
 "save export"*) echo archive ;;
 "save import"*) cat >import ;;
 "logs"*) echo "<script>alert(1)</script>" ;;
-"stop") echo "» Stopping"; echo "✗ Cannot stop palworld." >&2; exit 1 ;;
+"stop") echo "» Stopping"; echo "✗ Cannot stop palworld." >&2
+	printf '→ See <why>:\n  $ nserv logs "a b"\n' >&2; exit 1 ;;
 "update") sleep 1 ;;
 esac
 `
@@ -239,6 +240,7 @@ func TestPages(t *testing.T) {
 		{"/games/--help/saves", 404, nil},
 		{"/nothing", 404, nil},
 		{"/static/htmx.min.js", 200, nil},
+		{"/static/live.js", 200, nil},
 		{"/static/login.js", 200, nil},
 		{"/static/monitoring.js", 200, nil},
 		{"/static/sidebar.js", 200, nil},
@@ -272,8 +274,11 @@ func TestOperations(t *testing.T) {
 	}
 	s.post("/stop", nil)
 	waitOperation(t, s.app)
-	if _, body := s.do("GET", "/live", nil, nil); !strings.Contains(body, "Cannot stop palworld.") {
-		t.Errorf("got %s", body)
+	_, body := s.do("GET", "/live", nil, nil)
+	for _, want := range []string{"Stopping failed", "Cannot stop palworld.", "See &lt;why&gt;:", "<code>nserv logs &#34;a b&#34;</code>"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("%q is missing from %s", want, body)
+		}
 	}
 	if body := s.post("/dismiss", nil); strings.Contains(body, "Cannot stop") {
 		t.Errorf("got %s", body)
@@ -299,8 +304,12 @@ func TestSaves(t *testing.T) {
 	before := strings.Count(s.file("calls"), "\nrestore ")
 	s.post("/games/palworld/saves/0123abcd/restore?backup=20270101-050000.tar.gz", nil)
 	s.post("/games/palworld/saves/default/restore?backup=../../etc/passwd", nil)
-	s.post("/games/palworld/saves/new?name=--yes", nil)
-	s.post("/games/palworld/saves/0123abcd/rename?name=--yes", nil)
+	for _, form := range []string{"new", "0123abcd/rename"} {
+		response, body := s.do("POST", "/games/palworld/saves/"+form+"?name=--yes", nil, map[string]string{"HX-Request": "true"})
+		if response.Header.Get("HX-Retarget") != "find .form-error" || body != errLabel.Error() {
+			t.Errorf("%s: the error is not in the form: %s", form, body)
+		}
+	}
 	for _, action := range []string{"use", "delete", "rename?name=x"} {
 		if body := s.post("/games/palworld/saves/--yes/"+action, nil); !strings.Contains(body, "does not exist any more") {
 			t.Errorf("%s: got %s", action, body)

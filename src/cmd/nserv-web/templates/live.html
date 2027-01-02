@@ -5,6 +5,7 @@
 <h1>Games</h1>
 {{template "live" .Live}}
 </main>
+<script src="/static/live.js?v={{assets}}"></script>
 </body>
 </html>{{end}}
 
@@ -12,17 +13,25 @@
 {{define "live"}}{{$page := ""}}{{with .Game}}{{$page = .Name}}{{end}}{{$running := and .Operation .Operation.Running}}
 <div id="live" hx-get="/live?game={{$page}}&running={{if $running}}true{{end}}" hx-trigger="every {{if .Notice}}15s{{else if $running}}2s{{else}}5s{{end}}" hx-target="this" hx-swap="outerHTML">
 {{template "notice" .Notice}}
-{{with .Error}}<p class="notice error" role="alert">{{.}}</p>{{end}}
-{{with .Operation}}<section class="operation{{if .Error}} failed{{end}}" aria-live="polite">
+{{with .Error}}<section class="failure" id="unavailable" hx-preserve role="alert">
+<div class="row">{{template "alert-icon"}}<strong>{{.}}</strong></div>
+<p>To find out why, run this on the server:</p>
+{{template "command" "nserv status"}}
+</section>{{end}}
+{{with .Operation}}{{if .Error}}<section class="failure" id="failure-{{.ID}}" hx-preserve role="alert">
+<div class="row">{{template "alert-icon"}}<strong>{{.Label}} failed</strong><button class="quiet" hx-post="/dismiss?page={{$page}}">Dismiss</button></div>
+<p>{{.Error}}</p>
+{{range .Hints}}<p>{{.Text}}</p>
+{{template "command" .Command}}
+{{end}}{{with .Output}}<details><summary>Details</summary><div class="log"><button type="button" data-copy>Copy</button><pre>{{.}}</pre></div></details>{{end}}
+</section>{{else}}<section class="operation" aria-live="polite">
 <div class="row">
 <strong>{{.Label}}{{if .Running}}…{{end}}</strong>
 {{if .Running}}<span class="spinner" aria-hidden="true"></span>
-{{else if .Error}}<button class="quiet" hx-post="/dismiss?page={{$page}}">Dismiss</button>
 {{else}}<span class="muted">Done</span>{{end}}
 </div>
-{{with .Error}}<p>{{.}}</p>{{end}}
-{{with .Output}}{{if $running}}<pre>{{.}}</pre>{{else}}<details><summary>Details</summary><pre>{{.}}</pre></details>{{end}}{{end}}
-</section>{{else}}{{if .Busy}}<p class="notice" role="status">Another operation is running, started from Discord or SSH.</p>{{end}}{{end}}
+{{with .Output}}<pre>{{.}}</pre>{{end}}
+</section>{{end}}{{else}}{{if .Busy}}<p class="notice" role="status">Another operation is running, started from Discord or SSH.</p>{{end}}{{end}}
 {{$live := .}}
 {{if .Game}}{{with .Game}}<div class="row status">
 {{template "phase" .}}
@@ -56,6 +65,11 @@
 {{end}}{{end}}</ul>
 {{else if not .Error}}<p class="muted">No game is installed.</p>{{end}}
 </div>{{end}}
+
+{{define "alert-icon"}}<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7.5v5M12 16h.01"/></svg>{{end}}
+
+{{/* The button works with static/live.js. */}}
+{{define "command"}}<div class="command"><code>{{.}}</code><button type="button" data-copy>Copy</button></div>{{end}}
 
 {{define "live-update"}}{{template "live" .}}{{template "dots" .}}{{end}}
 

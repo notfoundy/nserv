@@ -199,7 +199,7 @@ imported() {
     dir="$(dir_of pc "$1")"
     tar -xzf "$dir"/*.tar.gz -C "$TMP/got"
     rm -r "$dir"
-    (cd "$TMP/got" && find . -type f | sort)
+    (cd "$TMP/got" && find . -type f | LC_ALL=C sort)
 }
 
 # import_gives <game> <expected files, one per line>

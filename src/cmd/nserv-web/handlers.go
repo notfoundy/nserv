@@ -25,8 +25,6 @@ type Notice struct {
 	Error bool
 }
 
-func failed(err error) *Notice { return &Notice{Text: message(err), Error: true} }
-
 // Live is the part of every page that refreshes itself. Game is empty on the home page.
 type Live struct {
 	Game      *nserv.Game
@@ -110,7 +108,7 @@ func (a *App) live(w http.ResponseWriter, r *http.Request) {
 func (a *App) launch(w http.ResponseWriter, r *http.Request, label string, args ...string) {
 	var notice *Notice
 	if err := a.start(label, args...); err != nil {
-		notice = failed(err)
+		notice = &Notice{Text: message(err), Error: true}
 	}
 	a.render(w, http.StatusOK, "live-update", a.liveData(r, r.URL.Query().Get("page"), notice))
 }
@@ -303,6 +301,13 @@ func (a *App) refuse(w http.ResponseWriter, r *http.Request, game string, err er
 	a.render(w, http.StatusOK, "live-update", a.liveData(r, game, &Notice{Text: err.Error(), Error: true}))
 }
 
+// refuseForm shows the error inside the form that was sent, which keeps what was filled in.
+func (a *App) refuseForm(w http.ResponseWriter, text string) {
+	w.Header().Set("HX-Retarget", "find .form-error")
+	w.Header().Set("HX-Reswap", "innerHTML")
+	a.render(w, http.StatusOK, "form-error", text)
+}
+
 func (a *App) newSave(w http.ResponseWriter, r *http.Request) {
 	game, ok := a.knownGame(w, r)
 	if !ok {
@@ -310,7 +315,7 @@ func (a *App) newSave(w http.ResponseWriter, r *http.Request) {
 	}
 	label, err := checkLabel(r.FormValue("name"))
 	if err != nil {
-		a.refuse(w, r, game, err)
+		a.refuseForm(w, err.Error())
 		return
 	}
 	a.launch(w, r, "Creating the save "+label, "save", "new", game, label)
@@ -369,11 +374,11 @@ func (a *App) renameSave(w http.ResponseWriter, r *http.Request) {
 		save, err = a.knownSave(r, game)
 	}
 	if err != nil {
-		a.renderTab(w, r, game, "saves", &Notice{Text: err.Error(), Error: true})
+		a.refuseForm(w, err.Error())
 		return
 	}
 	if err := a.write(r.Context(), nil, "save", "rename", game, save.ID, label); err != nil {
-		a.renderTab(w, r, game, "saves", failed(err))
+		a.refuseForm(w, message(err))
 		return
 	}
 	a.renderTab(w, r, game, "saves", &Notice{Text: "The save " + save.Label + " is now called " + label + "."})
@@ -386,17 +391,17 @@ func (a *App) importSave(w http.ResponseWriter, r *http.Request) {
 	}
 	file, _, name, err := a.receive(r)
 	if err != nil {
-		a.renderTab(w, r, game, "saves", &Notice{Text: err.Error(), Error: true})
+		a.refuseForm(w, err.Error())
 		return
 	}
 	defer file.Close()
 	label, err := checkLabel(name)
 	if err != nil {
-		a.renderTab(w, r, game, "saves", &Notice{Text: err.Error(), Error: true})
+		a.refuseForm(w, err.Error())
 		return
 	}
 	if err := a.write(r.Context(), file, "save", "import", game, label); err != nil {
-		a.renderTab(w, r, game, "saves", failed(err))
+		a.refuseForm(w, message(err))
 		return
 	}
 	a.renderTab(w, r, game, "saves", &Notice{Text: "The save " + label + " was added. Load it to play on it."})

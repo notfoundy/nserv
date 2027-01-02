@@ -90,9 +90,16 @@ func (n *Client) Status(ctx context.Context) (Snapshot, error) {
 	return snap, nil
 }
 
-// OperationError carries the error messages printed by nserv.
+// Hint is a command that helps to fix an error. It holds paths of the server, not meant for a public channel.
+type Hint struct {
+	Text    string
+	Command string
+}
+
+// OperationError carries the error messages and the hints printed by nserv.
 type OperationError struct {
 	Messages []string
+	Hints    []Hint
 	Err      error
 }
 
@@ -123,7 +130,9 @@ func (n *Client) Start(done func(error), args ...string) error {
 	go func() {
 		err := cmd.Wait()
 		if err != nil {
-			err = &OperationError{Messages: errorMessages(n.LogPath), Err: err}
+			// Without the log, the error is still reported, only without messages.
+			output, _ := os.ReadFile(n.LogPath)
+			err = newOperationError(string(output), err)
 		}
 		n.running.Unlock()
 		done(err)
@@ -138,7 +147,7 @@ func (n *Client) Run(ctx context.Context, stdin io.Reader, stdout io.Writer, arg
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, &stderr
 	cmd.WaitDelay = time.Second
 	if err := cmd.Run(); err != nil {
-		return &OperationError{Messages: parseErrors(stderr.String()), Err: err}
+		return newOperationError(stderr.String(), err)
 	}
 	return nil
 }
@@ -148,22 +157,21 @@ var ansi = regexp.MustCompile("\x1b\\[[0-9;]*m")
 // StripANSI removes the colors.
 func StripANSI(s string) string { return ansi.ReplaceAllString(s, "") }
 
-// errorMessages keeps only nserv's own error lines: the rest may contain game logs, not meant for
-// a public channel.
-func errorMessages(path string) []string {
-	out, err := os.ReadFile(path)
-	if err != nil {
-		return nil
-	}
-	return parseErrors(string(out))
-}
-
-func parseErrors(output string) []string {
-	var messages []string
+// newOperationError keeps only nserv's own error lines, see cli/lib/log.sh: the rest may contain game logs,
+// not meant for a public channel.
+func newOperationError(output string, err error) *OperationError {
+	failure := &OperationError{Err: err}
+	previous := ""
 	for line := range strings.Lines(StripANSI(output)) {
-		if message, ok := strings.CutPrefix(strings.TrimSpace(line), "✗ "); ok {
-			messages = append(messages, strings.TrimSuffix(message, " Last logs:"))
+		line = strings.TrimSpace(line)
+		if message, ok := strings.CutPrefix(line, "✗ "); ok {
+			failure.Messages = append(failure.Messages, strings.TrimSuffix(message, " Last logs:"))
+		} else if command, ok := strings.CutPrefix(line, "$ "); ok {
+			if text, ok := strings.CutPrefix(previous, "→ "); ok {
+				failure.Hints = append(failure.Hints, Hint{text, command})
+			}
 		}
+		previous = line
 	}
-	return messages
+	return failure
 }

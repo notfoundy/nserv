@@ -86,6 +86,13 @@ if called ' down$'; then fail "the game was stopped despite the failed pull"; fi
 
 rm "$STATE/offline"
 
+mv "$TMP/etc/games/demo.env" "$TMP/"
+if update; then fail "missing settings should fail"; fi
+if called ' down$'; then fail "the game was stopped despite the missing settings"; fi
+grep -qxF "  \$ install -m 600 $APP/games/demo/.env.example $TMP/etc/games/demo.env" "$TMP/out" ||
+    fail "the command that creates the settings is not on its own line"
+mv "$TMP/demo.env" "$TMP/etc/games/"
+
 # The game that was running is now known: a crash does not change which one is active.
 # status_has <text>
 status_has() {

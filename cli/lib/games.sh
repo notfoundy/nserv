@@ -108,8 +108,14 @@ resolve_game() {
 
 # Everything that can fail before the running game has to be stopped.
 prepare() {
-    [[ -f "$(game_env_file "$1")" ]] ||
-        die "Missing config: install -m 600 $INSTALL_DIR/games/$1/.env.example $(game_env_file "$1"), then fill it in."
+    local env_file
+    env_file="$(game_env_file "$1")"
+    if [[ ! -f "$env_file" ]]; then
+        err "The settings file of $1 is missing."
+        hint "Create it on the server:" "install -m 600 $INSTALL_DIR/games/$1/.env.example $env_file"
+        hint "Then fill in the passwords:" "vim $env_file"
+        exit 1
+    fi
     load_backup_paths "$1"
     compose "$1" config --quiet || die "Invalid config for $1."
     OLD_IMAGES="$(image_ids "$1")"
