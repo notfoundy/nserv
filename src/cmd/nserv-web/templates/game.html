@@ -9,17 +9,18 @@
 {{template "tab" .}}
 </main>
 <script src="/static/live.js?v={{assets}}"></script>
-</body>
+{{if eq .Tab "logs"}}<script src="/static/logs.js?v={{assets}}"></script>
+{{end}}</body>
 </html>{{end}}
 
 {{define "tab-icon"}}<svg viewBox="0 0 24 24" aria-hidden="true">{{if eq . "saves"}}<path d="M5 3h11l5 5v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 21v-7h10v7M7 3v5h8"/>{{else if eq . "backups"}}<path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3.5 2"/>{{else}}<path d="M4 6h16M4 12h16M4 18h10"/>{{end}}</svg>{{end}}
 
-{{define "tab"}}<section id="tab"{{if eq .Tab "logs"}} hx-get="/games/{{.Game}}/logs" hx-trigger="every 5s"{{else}} hx-get="/games/{{.Game}}/{{.Tab}}" hx-trigger="operation-done from:body"{{end}} hx-target="this" hx-swap="outerHTML">
+{{define "tab"}}<section id="tab"{{if ne .Tab "logs"}} hx-get="/games/{{.Game}}/{{.Tab}}" hx-trigger="operation-done from:body" hx-target="this" hx-swap="outerHTML"{{end}}>
 {{template "notice" .Notice}}
-{{if .Error}}<p class="notice error" role="alert">{{.Error}}</p>
+{{if eq .Tab "logs"}}{{template "logs" .}}
+{{else if .Error}}<p class="notice error" role="alert">{{.Error}}</p>
 {{else if eq .Tab "saves"}}{{template "saves" .}}
-{{else if eq .Tab "backups"}}{{template "backups" .}}
-{{else if eq .Tab "logs"}}{{template "logs" .}}{{end}}
+{{else if eq .Tab "backups"}}{{template "backups" .}}{{end}}
 </section>{{end}}
 
 {{define "saves"}}{{if .Saves}}<div class="cards">
@@ -79,5 +80,41 @@
 
 {{define "form-error"}}{{.}}{{end}}
 
-{{define "logs"}}{{if .Logs}}<div class="logs" tabindex="0"><pre>{{.Logs}}</pre></div>
-{{else}}<p class="muted">No logs: the game is stopped.</p>{{end}}{{end}}
+{{/* Works with static/logs.js. Only the lines refresh themselves. */}}
+{{define "logs"}}<div class="log-tools">
+<input type="search" id="log-search" placeholder="Search…" aria-label="Search the logs" autocomplete="off">
+<div class="choices" id="log-levels" role="group" aria-label="Lines to show">
+<button type="button" value="all" aria-pressed="true">All</button>
+<button type="button" value="warning" aria-pressed="false" title="Warnings and errors">Warnings</button>
+<button type="button" value="error" aria-pressed="false">Errors</button>
+</div>
+<button type="button" id="copy-logs">Copy</button>
+</div>
+{{template "log-error" .}}
+<div class="log-view">
+<div class="logs" id="logs" tabindex="0" role="region" aria-label="Logs">
+{{template "log-lines" .}}
+<p class="muted" id="no-match" hidden>No line matches.</p>
+</div>
+<button type="button" class="primary" id="resume-logs" hidden>↓ Resume live</button>
+</div>{{end}}
+
+{{/* A refresh replaces #log-lines, with only the lines that may change, and adds the new ones. */}}
+{{define "log-lines"}}{{with .Logs}}{{range .Settled}}{{template "log-entry" .}}{{end}}{{end -}}
+<div id="log-lines" hx-get="/games/{{.Game}}/logs{{with .Logs}}{{with .Next}}?since={{.Since.Format "2006-01-02T15:04:05.999999999Z07:00"}}&skip={{.Skip}}&count={{.Count}}{{end}}{{end}}" hx-trigger="every 5s, refresh" hx-target="this" hx-swap="outerHTML">
+{{with .Logs}}{{range .Growing}}{{template "log-entry" .}}{{else}}<p class="muted">No logs: the game is stopped.</p>
+{{end}}{{end}}</div>{{end}}
+
+{{define "log-error"}}<p class="notice error" id="log-error" role="alert" hx-swap-oob="true"{{if not .Error}} hidden{{end}}>{{.Error}}</p>{{end}}
+
+{{define "log-update"}}{{if .Logs}}{{template "log-lines" .}}{{end}}{{template "log-error" .}}{{end}}
+
+{{define "log-entry"}}{{if .Folded}}<details class="entry" data-key="{{.Time.UnixNano}} {{.Category}}"><summary class="line">{{template "log-time" .Time}}<span class="category">{{.Category}}</span><span class="text">{{.Text}} <span class="count">×{{len .Folded}}{{if not .Last.IsZero}}, until {{template "log-time" .Last}}{{end}}</span></span></summary>
+{{range .Folded}}{{template "log-line" .}}{{end}}</details>
+{{else}}<div class="entry">{{template "log-line" .LogLine}}</div>
+{{end}}{{end}}
+
+{{define "log-line"}}<div class="line {{.Level}}" data-level="{{.Level}}">{{template "log-time" .Time}}<span class="category">{{.Category}}</span>{{if .Level}}<span class="level">{{title .Level}}</span>{{end}}<span class="text">{{.Text}}</span></div>
+{{end}}
+
+{{define "log-time"}}{{if .IsZero}}<span></span>{{else}}<time datetime="{{.Format "2006-01-02T15:04:05.000Z07:00"}}">{{.Format "15:04:05"}}</time>{{end}}{{end}}

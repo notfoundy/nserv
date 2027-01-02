@@ -29,7 +29,7 @@ case "$*" in
     *" down") rm -f "$STATE/running" ;;
     *" up --detach") touch "$STATE/running" ;;
     *" ps --all --quiet") echo container ;;
-    *" logs --tail 30") ;;
+    *" logs --tail 30" | *" logs --follow --tail 100" | *" logs --timestamps --tail all --since 2h") ;;
     "ps --format"*) [ ! -e "$STATE/running" ] || echo game-demo ;;
     "inspect"*)
         if [ -e "$STATE/broken-world" ] && cmp -s "$STATE/broken-world" "$DATA/game/worlds/world" ||
@@ -504,6 +504,12 @@ nserv backup demo || fail "backup"
 [[ "$(count "$COPY")" -eq "$before" ]] || fail "the rotation touched another save"
 BACKUP_KEEP=0 nserv backup demo || fail "backup without rotation"
 [[ "$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | wc -l)" -eq 1 ]] || fail "the last backup was deleted"
+
+nserv logs demo || fail "logs"
+nserv logs demo --no-follow --timestamps --tail all --since 2h || fail "logs with options"
+refused logs demo --tail
+refused logs demo --tail many
+refused logs demo --since --tail
 
 nserv save list --json || fail "list --json"
 python3 - "$TMP/out" <<'PY' || fail "unexpected JSON"

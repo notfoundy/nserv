@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
 	"errors"
 	"io"
@@ -65,7 +66,7 @@ type Page struct {
 	Error  string
 
 	Saves []Save
-	Logs  string
+	Logs  *Logs
 }
 
 func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
@@ -165,7 +166,7 @@ func (a *App) game(w http.ResponseWriter, r *http.Request) {
 	}
 	tab := r.PathValue("tab")
 	if tab == "" {
-		http.Redirect(w, r, "/games/"+game+"/saves", http.StatusSeeOther)
+		http.Redirect(w, r, "/games/"+game+"/logs", http.StatusSeeOther)
 		return
 	}
 	a.renderTab(w, r, game, tab, nil)
@@ -186,7 +187,7 @@ func (a *App) image(path func(nserv.Game) string) http.HandlerFunc {
 
 // renderTab answers with the whole page, or only with the tab if htmx asks for it.
 func (a *App) renderTab(w http.ResponseWriter, r *http.Request, game, tab string, notice *Notice) {
-	page := Page{Game: game, Tab: tab, Tabs: []string{"saves", "backups", "logs"}, Notice: notice}
+	page := Page{Game: game, Tab: tab, Tabs: []string{"logs", "saves", "backups"}, Notice: notice}
 	if !slices.Contains(page.Tabs, tab) {
 		a.renderError(w, http.StatusNotFound, "This page does not exist.")
 		return
@@ -211,20 +212,61 @@ func (a *App) renderTab(w http.ResponseWriter, r *http.Request, game, tab string
 		}
 	case "logs":
 		var out bytes.Buffer
-		if err = a.nserv.Run(r.Context(), nil, &out, "logs", game, "--no-follow"); err == nil {
-			page.Logs = strings.TrimSpace(cleanOutput(out.String()))
+		args := []string{"logs", game, "--no-follow", "--timestamps", "--tail", "all"}
+		var from *LogPosition
+		if isHTMX(r) {
+			from = logPosition(r.URL.Query())
+		}
+		if from != nil {
+			// A bit earlier, because Podman leaves out the lines of that exact time.
+			args = append(args, "--since", from.Since.Add(-time.Millisecond).Format(time.RFC3339Nano))
+		}
+		if err = a.nserv.Run(r.Context(), nil, &out, args...); err == nil {
+			page.Logs = parseLogs(out.String(), from)
 		}
 	}
 	if err != nil {
 		page.Error = message(err)
 	}
+	if tab == "logs" {
+		var done func()
+		w, done = compress(w, r)
+		defer done()
+	}
 	if isHTMX(r) {
-		a.render(w, http.StatusOK, "tab", page)
+		part := "tab"
+		if tab == "logs" {
+			part = "log-update"
+			if page.Logs == nil {
+				w.Header().Set("HX-Reswap", "none")
+			} else if page.Logs.Restarted {
+				w.Header().Set("Logs-Restarted", "true")
+			}
+		}
+		a.render(w, http.StatusOK, part, page)
 		return
 	}
 	page.Live = a.liveData(r, game, nil)
 	page.Nav = a.nav("game:" + game)
 	a.render(w, http.StatusOK, "game", page)
+}
+
+type gzipWriter struct {
+	http.ResponseWriter
+	gzip *gzip.Writer
+}
+
+func (w gzipWriter) Write(p []byte) (int, error) { return w.gzip.Write(p) }
+
+// compress is for the logs: a day of them can take 10 MB. Call done after the last write.
+func compress(w http.ResponseWriter, r *http.Request) (_ http.ResponseWriter, done func()) {
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		return w, func() {}
+	}
+	w.Header().Set("Content-Encoding", "gzip")
+	w.Header().Add("Vary", "Accept-Encoding")
+	writer := gzip.NewWriter(w)
+	return gzipWriter{w, writer}, func() { writer.Close() }
 }
 
 var errUpload = errors.New("The file could not be received entirely. Nothing was changed.")

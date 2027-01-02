@@ -38,7 +38,8 @@ Usage: nserv <command>
   switch <game>              stop and back up the active game, start <game>
   stop                       stop and back up the active game
   update                     back up, update and restart the active game
-  logs [game] [--no-follow]  show the logs (default: active game)
+  logs [game] [--no-follow] [--timestamps] [--tail <lines>|all] [--since <time>]
+                             show the logs (default: active game, last 100 lines)
   backup [game]              back up (default: active game)
   restore <game> <archive>   go back to a backup of the active save
   save <command>             manage the saves of a game, see nserv save

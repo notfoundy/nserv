@@ -199,12 +199,27 @@ cmd_update() {
 }
 
 cmd_logs() {
-    local arg follow=--follow game=""
-    for arg in "$@"; do
-        if [[ "$arg" == --no-follow ]]; then follow=""; else game="$arg"; fi
+    local follow=--follow timestamps="" since="" tail=100 game=""
+    while [[ $# -gt 0 ]]; do
+        case "$1" in
+            --no-follow) follow="" ;;
+            --timestamps) timestamps=--timestamps ;;
+            --tail)
+                [[ "${2:-}" =~ ^([0-9]+|all)$ ]] || die '--tail needs a number of lines, or "all".'
+                tail="$2"
+                shift
+                ;;
+            --since)
+                [[ "${2:-}" =~ ^[0-9] ]] || die "--since needs a date or a duration, such as 2h."
+                since="$2"
+                shift
+                ;;
+            *) game="$1" ;;
+        esac
+        shift
     done
     resolve_game "$game"
-    compose "$GAME" logs ${follow:+"$follow"} --tail 100
+    compose "$GAME" logs ${follow:+"$follow"} ${timestamps:+"$timestamps"} --tail "$tail" ${since:+--since "$since"}
 }
 
 cmd_backup() {

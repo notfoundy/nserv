@@ -28,6 +28,16 @@ share it. 5 wrong passwords block an address for 15 minutes.
 
 With rootless Podman, allow the ports 80 and 443 with the `net.ipv4.ip_unprivileged_port_start` sysctl.
 
+## Read the logs
+
+The page of a game opens on all its logs, refreshed every 5 seconds, with the time of your browser.
+
+- Similar lines in a row are folded: click to open them. Warnings and errors never are.
+- The colors come from Unreal Engine, or from words such as "error" for the other games: they can be wrong.
+- Scrolling up or selecting text pauses the refresh, _Resume live_ starts it again.
+
+The logs start at the last start of the game by nserv. The engine keeps the last 30 MB of them.
+
 ## Why does it lag?
 
 _Monitoring_ shows the last 24 hours, kept in memory until the interface restarts. Look at what peaked during

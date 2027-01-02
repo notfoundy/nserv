@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"html"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +33,7 @@ case "$*" in
 "save export palworld 0123abcd") echo "✗ The save of palworld is empty." >&2; exit 1 ;;
 "save export"*) echo archive ;;
 "save import"*) cat >import ;;
-"logs"*) echo "<script>alert(1)</script>" ;;
+"logs"*) echo "game-1  | 2027-01-02T11:10:52Z LogNet: Warning: <script>alert(1)</script>" ;;
 "stop") echo "» Stopping"; echo "✗ Cannot stop palworld." >&2
 	printf '→ See <why>:\n  $ nserv logs "a b"\n' >&2; exit 1 ;;
 "update") sleep 1 ;;
@@ -238,13 +240,14 @@ func TestPages(t *testing.T) {
 			"In use", "1 backup<", "/games/palworld/saves/0123abcd/use", "<h2>Léa &lt;b&gt; &amp; &#34;co&#34; #2</h2>"}},
 		{"/games/palworld/backups", 200, []string{"2 kB", "No backup yet.", "/games/palworld/saves/default/restore",
 			"/games/palworld/saves/default/export?backup=20270101-050000.tar.gz"}},
-		{"/games/palworld/logs", 200, []string{"&lt;script&gt;"}},
+		{"/games/palworld/logs", 200, []string{`<span class="category">Net</span>`, `data-level="warning"`, "&lt;script&gt;", "/static/logs.js"}},
 		{"/games/windrose/nothing", 404, nil},
 		{"/games/--help/saves", 404, nil},
 		{"/nothing", 404, nil},
 		{"/static/htmx.min.js", 200, nil},
 		{"/static/live.js", 200, nil},
 		{"/static/login.js", 200, nil},
+		{"/static/logs.js", 200, nil},
 		{"/static/monitoring.js", 200, nil},
 		{"/static/sidebar.js", 200, nil},
 		{"/monitoring", 200, []string{"Busiest thread", "No data.", `href="/games/palworld"`, `src="/games/palworld/icon"`}},
@@ -259,6 +262,33 @@ func TestPages(t *testing.T) {
 				t.Errorf("%s: %q is missing from %s", test.path, want, body)
 			}
 		}
+	}
+}
+
+func TestLogsRefresh(t *testing.T) {
+	s := newSite(t)
+	get := func(path string) (*http.Response, string) {
+		return s.do("GET", path, nil, map[string]string{"HX-Request": "true"})
+	}
+	_, body := get("/games/palworld/logs")
+	if !s.called("logs palworld --no-follow --timestamps --tail all") {
+		t.Error("not all the logs were asked")
+	}
+	next := regexp.MustCompile(`hx-get="([^"]+since=[^"]+)"`).FindStringSubmatch(body)
+	if next == nil {
+		t.Fatalf("got %s", body)
+	}
+	path := html.UnescapeString(next[1])
+	response, body := get(path)
+	if response.Header.Get("HX-Reswap") != "none" || strings.Contains(body, "log-lines") {
+		t.Errorf("the same logs were sent again: %s", body)
+	}
+	if !s.called("logs palworld --no-follow --timestamps --tail all --since 2027-01-02T11:10:51.999Z") {
+		t.Errorf("got %s", s.file("calls"))
+	}
+	response, body = get(strings.Replace(path, "11:10:52", "11:10:50", 1))
+	if response.Header.Get("Logs-Restarted") != "true" || !strings.Contains(body, "alert(1)") {
+		t.Errorf("got %v %s", response.Header, body)
 	}
 }
 

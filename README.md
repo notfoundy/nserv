@@ -52,7 +52,7 @@ After a change in the settings, run `nserv update`.
 | `nserv switch <game>`            | Back up the active game, start another one   |
 | `nserv stop`                     | Stop and back up the active game             |
 | `nserv update`                   | Back up, update and restart the active game  |
-| `nserv logs [game]`              | Follow the logs                              |
+| `nserv logs [game]`              | Follow the logs, `--tail all` from the start |
 | `nserv backup [game]`            | Back up without stopping                     |
 | `nserv restore <game> <archive>` | Go back to a backup                          |
 | `nserv save`                     | Manage the [saves](docs/saves.md)            |
