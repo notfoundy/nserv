@@ -76,6 +76,16 @@ var phaseKeys = map[nserv.Phase]string{
 	nserv.PhaseCrashed:      "phase.crashed",
 }
 
+// phaseDots carry the color, same meaning as in the web interface. Discord can only color text in
+// ansi code blocks, where its red, green and yellow are below the 4.5:1 contrast of WCAG AA.
+var phaseDots = map[nserv.Phase]string{
+	nserv.PhaseStopped:      "⚪",
+	nserv.PhaseStarting:     "🟠",
+	nserv.PhaseReady:        "🟢",
+	nserv.PhaseUnresponsive: "🔴",
+	nserv.PhaseCrashed:      "🔴",
+}
+
 // commands returns the slash commands. Discord shows each person the descriptions in their own
 // language, whatever the language of the bot.
 func commands() ([]*discordgo.ApplicationCommand, error) {
@@ -332,7 +342,8 @@ func (b *Bot) statusText(snap nserv.Snapshot) string {
 	}
 	lines := []string{b.speaker.Say("status.intro", nil)}
 	for _, g := range snap.Games {
-		lines = append(lines, fmt.Sprintf("- %s: %s", b.display(g.Name), b.speaker.Say(phaseKeys[g.Phase()], nil)))
+		phase := g.Phase()
+		lines = append(lines, fmt.Sprintf("- %s: %s %s", b.display(g.Name), phaseDots[phase], b.speaker.Say(phaseKeys[phase], nil)))
 	}
 	if snap.Busy {
 		lines = append(lines, b.speaker.Say("status.busy", nil))

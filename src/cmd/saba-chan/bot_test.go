@@ -97,6 +97,23 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestStatusText(t *testing.T) {
+	bot, _ := testBot(t, Config{}, nil)
+	tests := []struct{ state, health, want string }{
+		{"absent", "none", "⚪ stopped"},
+		{"running", "starting", "🟠 starting"},
+		{"running", "healthy", "🟢 ready"},
+		{"running", "unhealthy", "🔴 running, but not responding"},
+		{"exited", "none", "🔴 crashed"},
+	}
+	for _, tt := range tests {
+		got := bot.statusText(snap(game("a", tt.state, tt.health, 0)))
+		if want := "- <:game_a:1> **Game A**: " + tt.want; !strings.HasSuffix(got, want) {
+			t.Errorf("%s/%s: got %q, want suffix %q", tt.state, tt.health, got, want)
+		}
+	}
+}
+
 func TestLaunchPermissions(t *testing.T) {
 	tests := []struct {
 		name    string

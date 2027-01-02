@@ -12,6 +12,9 @@ also sees what is done over SSH, within 30 seconds.
 
 The last three ask for a confirmation. Saves and backups are not available from Discord.
 
+In `/status`, the dot is green when the game is ready, orange while it starts, red when it crashed or does
+not respond, and white when it is stopped.
+
 ## Install
 
 1. On the [developer portal](https://discord.com/developers/applications), create an application named
