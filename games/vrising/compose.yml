@@ -1,6 +1,6 @@
 services:
   vrising:
-    # No official image: see README.md. This is the image version, not the game version.
+    # No official image: see docs/games/vrising.md. This is the image version, not the game version.
     image: docker.io/trueosiris/vrising:2026-04-23-1036@sha256:9356f98ad56139cccf4cfc7a62331d02e4216e8156d990792f5050252405bc7d
     restart: unless-stopped
     # start.sh gives the game up to 90 s to exit.

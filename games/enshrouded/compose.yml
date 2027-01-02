@@ -1,6 +1,6 @@
 services:
   enshrouded:
-    # No official image: see README.md. This is the image version, not the game version.
+    # No official image: see docs/games/enshrouded.md. This is the image version, not the game version.
     image: docker.io/mornedhels/enshrouded-server:1.9.0@sha256:c46293faed2563989e9f216687f79e5affc93f1453dffc093e82d39b109bfa94
     restart: unless-stopped
     # The image gives the game up to 90 s to exit.

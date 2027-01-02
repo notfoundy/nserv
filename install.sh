@@ -161,7 +161,7 @@ install_service() {
 }
 
 install_bot() {
-    install_service bot saba-chan "Install the Discord bot (see src/cmd/saba-chan/README.md)?" || return 0
+    install_service bot saba-chan "Install the Discord bot (see docs/discord-bot.md)?" || return 0
     info "Saba-chan is running."
 }
 
@@ -173,7 +173,7 @@ configure_bot() {
 }
 
 install_web() {
-    install_service web nserv-web "Install the web interface (see src/cmd/nserv-web/README.md)?" || return 0
+    install_service web nserv-web "Install the web interface (see docs/web.md)?" || return 0
     if [[ -f "$CONFIG_DIR/proxy.env" ]] || configure_proxy; then
         ask_setting proxy ACME_EMAIL "E-mail for Let's Encrypt, in case of a problem with the certificate" \
             '^[A-Za-z0-9._+-]+@[A-Za-z0-9.-]+$'

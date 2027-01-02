@@ -1,6 +1,6 @@
 services:
   dragonwilds:
-    # No official image: see README.md. This is the image version, not the game version.
+    # No official image: see docs/games/dragonwilds.md. This is the image version, not the game version.
     image: docker.io/indifferentbroccoli/runescape-dragonwilds-server-docker:v1.0.3@sha256:7bb4aca4c6b635807a916e85d063cede8ae9b40fbff3b8b60fd7c3f556af4e5b
     restart: unless-stopped
     # The image gives the game up to 30 s to exit.

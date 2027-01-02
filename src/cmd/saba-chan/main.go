@@ -1,4 +1,4 @@
-// Saba-chan is a Discord bot that drives nserv. See README.md.
+// Saba-chan is a Discord bot that drives nserv. See docs/discord-bot.md.
 package main
 
 import (

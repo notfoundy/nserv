@@ -1,5 +1,5 @@
 # shellcheck shell=bash
-# The web interface, and Traefik in front of it if there is a domain name. See src/cmd/nserv-web/README.md.
+# The web interface, and Traefik in front of it if there is a domain name. See docs/web.md.
 
 cmd_web() {
     service_command web nserv-web "$@"

@@ -45,5 +45,5 @@ rm -f "$OUT/SaveGames/0/$id/WorldOption.sav"
 printf '[/Script/Pal.PalGameLocalSettings]\nDedicatedServerName=%s\n' "$id" >"$CONFIG"
 
 if [ -e "$world/Players/00000000000000000000000000000001.sav" ]; then
-    echo "This world was hosted on a PC: its host will start with a new character, see games/palworld/README.md." >&2
+    echo "This world was hosted on a PC: its host will start with a new character, see docs/games/palworld.md." >&2
 fi
