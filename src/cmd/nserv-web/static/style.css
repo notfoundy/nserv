@@ -171,6 +171,9 @@ summary { color: var(--muted); font-size: 0.875rem; cursor: pointer; }
 .login h1 { color: var(--accent); }
 .login form { display: grid; gap: 0.75rem; }
 .login .notice { margin: 0; }
+.password { position: relative; }
+.password input { padding-right: 4.25rem; }
+.password button { position: absolute; inset-block: 0; right: 0; }
 
 @media (max-width: 36rem) {
     .games li { grid-template-columns: 1fr; }

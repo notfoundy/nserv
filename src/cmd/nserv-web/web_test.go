@@ -228,6 +228,7 @@ func TestPages(t *testing.T) {
 		{"/games/--help/saves", 404, nil},
 		{"/nothing", 404, nil},
 		{"/static/htmx.min.js", 200, nil},
+		{"/static/login.js", 200, nil},
 	} {
 		response, body := s.do("GET", test.path, nil, nil)
 		if response.StatusCode != test.code {

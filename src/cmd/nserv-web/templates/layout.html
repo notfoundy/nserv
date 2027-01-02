@@ -37,10 +37,14 @@
 <form method="post" action="/login">
 <input type="text" name="username" value="nserv" autocomplete="username" hidden>
 <label for="password">Password</label>
+<div class="password">
 <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+<button type="button" id="toggle-password" class="quiet" aria-label="Show password" hidden>Show</button>
+</div>
 {{with .Error}}<p class="notice error" role="alert">{{.}}</p>{{end}}
 <button class="primary">Log in</button>
 </form>
 </main>
+<script src="/static/login.js?v={{assets}}"></script>
 </body>
 </html>{{end}}
