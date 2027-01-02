@@ -75,7 +75,7 @@ func TestEveryUsedKeyExists(t *testing.T) {
 	}
 	// Keys written in full in the code.
 	files, _ := filepath.Glob("*.go")
-	literal := regexp.MustCompile(`"((?:button|command|confirm|done|nudge|refuse|status)\.[a-z_.]*[a-z])"`)
+	literal := regexp.MustCompile(`"((?:button|command|confirm|done|failed|nudge|refuse|status)\.[a-z_.]*[a-z])"`)
 	for _, file := range files {
 		source, err := os.ReadFile(file)
 		if err != nil {

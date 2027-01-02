@@ -206,10 +206,32 @@ func TestPlan(t *testing.T) {
 }
 
 func TestFailureTextFitsInAMessage(t *testing.T) {
-	bot, _ := testBot(t, Config{}, nil)
-	text := bot.failureText("switch", "a", &nserv.OperationError{Messages: []string{strings.Repeat("é`", 3000)}, Err: errors.New("x")})
-	if len([]rune(text)) > 2000 || strings.Count(text, "```") != 2 {
+	bot, _ := testBot(t, Config{}, &nserv.Client{LogPath: "/var/log"})
+	text := bot.failureText("switch", "a", "Right now: a.", &nserv.OperationError{
+		Messages: []string{strings.Repeat("é`||", 3000)},
+		Hints:    []nserv.Hint{{Text: "Create it:", Command: "install secret"}},
+		Err:      errors.New("x"),
+	})
+	if len([]rune(text)) > 2000 || strings.Count(text, "```") != 2 || strings.Count(text, "||") != 2 {
 		t.Errorf("bad message of %d characters", len([]rune(text)))
+	}
+	if !strings.Contains(text, "Right now: a.") || !strings.Contains(text, "`/var/log`") || strings.Contains(text, "install secret") {
+		t.Errorf("unexpected message: %s", text)
+	}
+}
+
+func TestNowText(t *testing.T) {
+	for _, tt := range []struct{ body, want string }{
+		{`echo '{"active":"a","games":[{"name":"a","label":"Game A","state":"running","health":"healthy"}]}'`,
+			"Right now: <:game_a:1> **Game A**, 🟢 ready."},
+		{`echo '{"active":"","games":[{"name":"a","label":"Game A","state":"absent"}]}'`, "Right now: no game is active."},
+		{"exit 1", "I couldn't read the state of the servers. Details are in my logs."},
+	} {
+		n, _ := fakeNserv(t, tt.body)
+		bot, _ := testBot(t, Config{}, n)
+		if got := bot.nowText(); got != tt.want {
+			t.Errorf("got %q, want %q", got, tt.want)
+		}
 	}
 }
 

@@ -342,13 +342,31 @@ func (b *Bot) statusText(snap nserv.Snapshot) string {
 	}
 	lines := []string{b.speaker.Say("status.intro", nil)}
 	for _, g := range snap.Games {
-		phase := g.Phase()
-		lines = append(lines, fmt.Sprintf("- %s: %s %s", b.display(g.Name), phaseDots[phase], b.speaker.Say(phaseKeys[phase], nil)))
+		lines = append(lines, fmt.Sprintf("- %s: %s", b.display(g.Name), b.phaseText(g)))
 	}
 	if snap.Busy {
 		lines = append(lines, b.speaker.Say("status.busy", nil))
 	}
 	return strings.Join(lines, "\n")
+}
+
+func (b *Bot) phaseText(game nserv.Game) string {
+	phase := game.Phase()
+	return phaseDots[phase] + " " + b.speaker.Say(phaseKeys[phase], nil)
+}
+
+// nowText tells which game people can play on.
+func (b *Bot) nowText() string {
+	snap, err := b.status(context.Background())
+	if err != nil {
+		slog.Error("cannot read the state", "error", err)
+		return b.speaker.Say("status.failed", nil)
+	}
+	active, ok := snap.Active()
+	if !ok {
+		return b.speaker.Say("status.none", nil)
+	}
+	return b.speaker.Say("status.now", Params{"Game": b.display(active.Name), "Phase": b.phaseText(active)})
 }
 
 func (b *Bot) confirmButtons(action, game string) []discordgo.MessageComponent {
@@ -434,7 +452,7 @@ func (b *Bot) launch(guildID string, member *discordgo.Member, action, game stri
 func (b *Bot) finished(action, game string, err error) {
 	if err != nil {
 		slog.Error("operation failed", "action", action, "game", game, "error", err)
-		b.announce(b.failureText(action, game, err))
+		b.announce(b.failureText(action, game, b.nowText(), err))
 	} else if action == "update" {
 		b.announce(b.speaker.Say("done.update", Params{"Game": b.display(game)}))
 	}
@@ -444,17 +462,27 @@ func (b *Bot) finished(action, game string, err error) {
 	}
 }
 
-func (b *Bot) failureText(action, game string, err error) string {
-	text := b.speaker.Say("failed."+action, Params{"Game": b.display(game)})
+// These characters would end the code block or the spoiler that hides the details.
+var detailsEscaper = strings.NewReplacer("`", "'", "|", "¦")
+
+func (b *Bot) failureText(action, game, now string, err error) string {
+	text := b.speaker.Say("failed."+action, Params{"Game": b.display(game)}) + "\n" + now
 	var failure *nserv.OperationError
-	if !errors.As(err, &failure) || len(failure.Messages) == 0 {
+	if !errors.As(err, &failure) {
 		return text
 	}
-	details := []rune(strings.ReplaceAll(strings.Join(failure.Messages, "\n"), "`", "'"))
+	// The commands themselves are not for a public channel.
+	if len(failure.Hints) > 0 {
+		text += "\n" + b.speaker.Say("failed.fix", Params{"Log": b.nserv.LogPath})
+	}
+	if len(failure.Messages) == 0 {
+		return text
+	}
+	details := []rune(detailsEscaper.Replace(strings.Join(failure.Messages, "\n")))
 	if len(details) > maxDetailsLength {
 		details = details[len(details)-maxDetailsLength:]
 	}
-	return text + "\n```\n" + string(details) + "\n```"
+	return text + "\n||```\n" + string(details) + "\n```||"
 }
 
 func (b *Bot) allowed(member *discordgo.Member) bool {

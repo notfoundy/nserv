@@ -21,6 +21,8 @@
 "status.intro.2" = "Since you ask."
 "status.busy" = "An operation is in progress."
 "status.empty" = "No games are set up."
+"status.now" = "Right now: {{.Game}}, {{.Phase}}."
+"status.none" = "Right now: no game is active."
 "status.failed" = "I couldn't read the state of the servers. Details are in my logs."
 
 "refuse.busy" = "Another operation is already running. One thing at a time."
@@ -44,6 +46,7 @@
 "failed.switch" = "The switch to {{.Game}} failed. I'm as annoyed as you are."
 "failed.stop" = "Stopping {{.Game}} failed. I'm as annoyed as you are."
 "failed.update" = "The update of {{.Game}} failed. I'm as annoyed as you are."
+"failed.fix" = "Someone has to fix it on the server. The steps are in `{{.Log}}`."
 
 "event.starting.1" = "{{.Game}} is starting. It takes the time it takes, staring at me won't help."
 "event.starting.2" = "{{.Game}} is starting. I'll say when it's ready. Not that I was going to wait for it."
