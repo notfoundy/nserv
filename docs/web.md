@@ -28,6 +28,19 @@ share it. 5 wrong passwords block an address for 15 minutes.
 
 With rootless Podman, allow the ports 80 and 443 with the `net.ipv4.ip_unprivileged_port_start` sysctl.
 
+## Figures of a game
+
+Above the tabs of its page. The processor and the memory are the ones of the whole VPS.
+
+| Game                  | Players                                                                            |
+| --------------------- | ---------------------------------------------------------------------------------- |
+| Enshrouded, V Rising  | Steam query                                                                        |
+| Palworld              | API of the server, with the day of the world and the server FPS                    |
+| Satisfactory          | API of the server, with the tier and the tick rate. Needs `SERVERADMINPASSWORD`    |
+| Windrose, Dragonwilds | Unknown: only the limit is shown                                                   |
+
+`–` means that the game did not answer in the last minute, for example while it starts.
+
 ## Read the logs
 
 The page of a game opens on all its logs, refreshed every 5 seconds, with the time of your browser.
@@ -54,7 +67,7 @@ the lag:
 | Connection to the internet, or failures | The network of the hosting provider                        |
 | Nothing                                 | Probably the connection of a player: ask if others lag too |
 
-"Answer to Steam" only exists for Enshrouded. The "Waiting for" charts need a kernel with PSI.
+"Answer to Steam" only exists for Enshrouded and V Rising. The "Waiting for" charts need a kernel with PSI.
 
 ## Maintenance
 

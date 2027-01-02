@@ -31,6 +31,8 @@ type Game struct {
 	Health   string `json:"health"`
 	Restarts int    `json:"restarts"`
 	PID      int    `json:"pid"` // main process of the container, 0 if it does not run
+	// Started is the last start of the container, zero if unknown.
+	Started time.Time `json:"started"`
 }
 
 // Snapshot is the output of "nserv status --json".

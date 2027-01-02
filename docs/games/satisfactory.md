@@ -3,7 +3,8 @@
 - **Needs**: x86-64, 8 GB of RAM (16 GB for a large factory or more than 4 players)
 - **Ports**: 7777 TCP + UDP, 8888 TCP
 - **Settings**: `/etc/nserv/games/satisfactory.env`. The name and passwords only apply on the first start:
-  change them in-game afterwards.
+  change them in-game afterwards. The web interface counts the players with `SERVERADMINPASSWORD`: write the new
+  admin password there too, then run `nserv update`.
 
 ## Join
 

@@ -60,6 +60,21 @@ status_json() {
     printf ']}\n'
 }
 
+# Read by the web interface. games/<game>/stats.sh knows how to ask the game, from inside its container.
+cmd_stats() {
+    [[ $# -eq 2 && "$2" == --json ]] || die "Usage: nserv stats <game> --json"
+    local script ids
+    require_game "$1"
+    script="$INSTALL_DIR/games/$1/stats.sh"
+    if [[ ! -f "$script" ]]; then
+        echo '{}'
+        return
+    fi
+    ids="$(engine ps --quiet --filter "label=com.docker.compose.project=game-$1")" || die "Cannot list containers."
+    [[ -n "$ids" ]] || die "$1 is not running."
+    engine exec "${ids%%$'\n'*}" bash -c "$(<"$script")" || die "$1 does not give its stats."
+}
+
 cmd_switch() {
     [[ $# -eq 1 ]] || die "Usage: nserv switch <game>"
     local target="$1" game

@@ -50,6 +50,7 @@ func run() error {
 		app.metrics.PingAddress = address
 	}
 	go app.metrics.Run(ctx)
+	go app.followStats(ctx)
 	go func() {
 		<-ctx.Done()
 		timeout, cancel := context.WithTimeout(context.Background(), 5*time.Second)

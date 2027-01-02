@@ -66,10 +66,15 @@ type App struct {
 
 	operationMu sync.Mutex
 	operation   Operation
+
+	stats atomic.Pointer[gameStats]
+
+	saveMu      sync.Mutex
+	activeSaves map[string]cachedSave
 }
 
 func NewApp(client *nserv.Client, auth *Auth, uploadDir string) (*App, error) {
-	app := &App{nserv: client, auth: auth, uploadDir: uploadDir}
+	app := &App{nserv: client, auth: auth, uploadDir: uploadDir, activeSaves: make(map[string]cachedSave)}
 	app.metrics = metrics.NewCollector(app.findGame)
 	hash := sha256.New()
 	err := fs.WalkDir(files, "static", func(path string, entry fs.DirEntry, err error) error {
@@ -281,6 +286,7 @@ func (a *App) read(ctx context.Context, into any, args ...string) error {
 func (a *App) write(ctx context.Context, stdin io.Reader, args ...string) error {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), writeTimeout)
 	defer cancel()
+	defer a.forgetSaves()
 	return a.nserv.Run(ctx, stdin, io.Discard, args...)
 }
 
@@ -290,6 +296,7 @@ func (a *App) start(label string, args ...string) error {
 	defer a.operationMu.Unlock()
 	err := a.nserv.Start(func(err error) {
 		a.forgetSnapshot()
+		a.forgetSaves()
 		a.operationMu.Lock()
 		defer a.operationMu.Unlock()
 		a.operation.Running = false

@@ -24,7 +24,7 @@ type Range struct {
 var ranges = []Range{{"15m", 15 * time.Minute}, {"1h", time.Hour}, {"6h", 6 * time.Hour}, {"24h", 24 * time.Hour}}
 
 // Steam query ports published in games/<game>/compose.yml.
-var queryPorts = map[string]int{"enshrouded": 15637}
+var queryPorts = map[string]int{"enshrouded": 15637, "vrising": 9877}
 
 type measure struct {
 	metric metrics.Metric

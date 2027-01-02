@@ -41,9 +41,7 @@
 {{template "phase" .}}
 <div class="about">
 <h2><a id="open-{{.Name}}" href="/games/{{.Name}}">{{label .Name}}</a></h2>
-{{with $live.Gauges}}<a class="gauges" id="open-monitoring" href="/monitoring" title="Monitoring">
-{{range .}}<span class="gauge"><span>{{.Title}}</span><span class="value">{{.Text}}</span><meter min="0" max="100" value="{{printf "%.0f" .Percent}}" aria-label="{{.Title}}"></meter></span>
-{{end}}</a>{{end}}
+{{template "gauges" $live.Gauges}}
 <div class="actions">
 {{template "actions" (actions $live . $page)}}
 <a class="button" id="saves-{{.Name}}" href="/games/{{.Name}}/saves">Saves</a>
@@ -80,9 +78,17 @@
 <div class="about">
 <h1>{{label .Page}}</h1>
 {{with .Game}}{{template "phase" .}}
+{{template "gauges" $.Gauges}}
 {{template "actions" (actions $ . $.Page)}}{{end}}
 </div>
-</header>{{end}}
+</header>
+{{with .KPIs}}<dl class="kpis">
+{{range .}}<div><dt>{{.Title}}</dt><dd>{{.Value}}{{with .Detail}} <small>{{.}}</small>{{end}}</dd></div>
+{{end}}</dl>{{end}}{{end}}
+
+{{define "gauges"}}{{with .}}<a class="gauges" id="open-monitoring" href="/monitoring" title="Monitoring">
+{{range .}}<span class="gauge"><span>{{.Title}}</span><span class="value">{{.Text}}</span><meter min="0" max="100" value="{{printf "%.0f" .Percent}}" aria-label="{{.Title}}"></meter></span>
+{{end}}</a>{{end}}{{end}}
 
 {{define "phase"}}<span class="phase {{.Phase | phase | class}}">{{phase .Phase}}</span>{{end}}
 

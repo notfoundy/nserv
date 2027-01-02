@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -125,6 +126,8 @@ func TestQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := server.LocalAddr().(*net.UDPAddr).Port
+	var info atomic.Value
+	info.Store("\x11name\x00map\x00folder\x00game\x00\x01\x02\x03\x10\x00dw")
 	go func() {
 		request := make([]byte, 100)
 		for {
@@ -134,13 +137,22 @@ func TestQuery(t *testing.T) {
 			}
 			answer := "\xff\xff\xff\xffA1234"
 			if string(request[:n]) == string(queryRequest)+"1234" {
-				answer = "\xff\xff\xff\xffI..."
+				answer = "\xff\xff\xff\xffI" + info.Load().(string)
 			}
 			server.WriteTo([]byte(answer), client)
 		}
 	}()
 	if got := query(context.Background(), port); got == Failed || got <= 0 {
 		t.Errorf("got %v", got)
+	}
+	if players, limit, err := SteamPlayers(context.Background(), port); players != 3 || limit != 16 || err != nil {
+		t.Errorf("got %d of %d players, %v", players, limit, err)
+	}
+	for _, truncated := range []string{"", "\x11name\x00map", "\x11name\x00map\x00folder\x00game\x00\x01\x02\x03"} {
+		info.Store(truncated)
+		if _, _, err := SteamPlayers(context.Background(), port); err == nil {
+			t.Errorf("accepted %q", truncated)
+		}
 	}
 	server.Close()
 	if got := query(context.Background(), port); got != Failed {

@@ -36,7 +36,8 @@ type Live struct {
 	Operation *Operation
 	Notice    *Notice
 	Error     string
-	Gauges    []Gauge // only on the home page
+	Gauges    []Gauge // not on the page of a game that is not active
+	KPIs      []KPI   // only on the page of a game
 }
 
 // Gauge is a current measure of the VPS.
@@ -92,7 +93,9 @@ func (a *App) liveData(r *http.Request, game string, notice *Notice) Live {
 	}
 	if found, ok := snap.Find(game); ok {
 		live.Page, live.Game = found.Name, &found
-	} else {
+		live.KPIs = a.kpis(r.Context(), found)
+	}
+	if live.Page == "" || live.Page == live.Active {
 		live.Gauges = a.gauges()
 	}
 	return live

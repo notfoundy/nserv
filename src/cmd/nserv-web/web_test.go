@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"nserv/internal/metrics"
 	"nserv/internal/nserv"
 )
 
@@ -25,7 +26,7 @@ cd "$(dirname "$0")"
 echo "$*" >>calls
 case "$*" in
 "status --json") echo '{"busy":false,"active":"palworld","operation":null,"games":[
-	{"name":"palworld","label":"Pal & World","icon":"'"$PWD"'/icon.jpg","cover":"'"$PWD"'/cover.jpg","state":"running","health":"healthy","restarts":0},
+	{"name":"palworld","label":"Pal & World","icon":"'"$PWD"'/icon.jpg","cover":"'"$PWD"'/cover.jpg","state":"running","health":"healthy","restarts":0,"started":"2027-01-01T10:00:00.5Z"},
 	{"name":"windrose","state":"absent","health":"none","restarts":0}]}' ;;
 "save list"*) echo '{"games":[{"name":"palworld","saves":[
 	{"id":"default","label":"main","active":true,"backups":[{"file":"20270101-050000.tar.gz","bytes":2048,"time":1798779600}]},
@@ -33,6 +34,7 @@ case "$*" in
 "save export palworld 0123abcd") echo "✗ The save of palworld is empty." >&2; exit 1 ;;
 "save export"*) echo archive ;;
 "save import"*) cat >import ;;
+"stats palworld --json") echo '{"players":1,"max":4,"extra":[{"title":"World","value":"Day 12 <b>"}]}' ;;
 "logs"*) echo "game-1  | 2027-01-02T11:10:52Z LogNet: Warning: <script>alert(1)</script>" ;;
 "stop") echo "» Stopping"; echo "✗ Cannot stop palworld." >&2
 	printf '→ See <why>:\n  $ nserv logs "a b"\n' >&2; exit 1 ;;
@@ -423,5 +425,55 @@ func TestUploads(t *testing.T) {
 func TestCleanOutput(t *testing.T) {
 	if got := cleanOutput("\x1b[1mPulling 1%\rPulling 99%\r\nDone"); got != "Pulling 99%\nDone" {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestGameFigures(t *testing.T) {
+	s := newSite(t)
+	s.app.metrics.Add(sampleAt(time.Now(), metrics.CPU, 42), nil, 8<<30)
+	check := func(path string, want, unwanted []string) {
+		t.Helper()
+		_, body := s.do("GET", path, nil, nil)
+		for _, text := range want {
+			if !strings.Contains(body, text) {
+				t.Errorf("%s: %q is missing from %s", path, text, body)
+			}
+		}
+		for _, text := range unwanted {
+			if strings.Contains(body, text) {
+				t.Errorf("%s: %q should not be in %s", path, text, body)
+			}
+		}
+	}
+	// The game has not answered yet.
+	check("/games/palworld/saves", []string{"<dd>–</dd>", "Uptime", "Last backup", "<small>main</small>", "Processor", "42%"}, nil)
+	if err := s.app.readStats(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	check("/live?game=palworld", []string{"<dd>1 / 4</dd>", "Day 12 &lt;b&gt;"}, nil)
+	check("/live?game=windrose", nil, []string{"<dt>Players", "Uptime", "Processor"})
+	check("/live", []string{"Processor"}, []string{"<dt>"})
+
+	old := *s.app.stats.Load()
+	old.at = time.Now().Add(-2 * statsKeep)
+	s.app.stats.Store(&old)
+	check("/live?game=palworld", []string{"<dd>–</dd>"}, []string{"Day 12"})
+
+	s.app.forgetSaves()
+	before := strings.Count(s.file("calls"), "save list palworld")
+	check("/live?game=palworld", nil, nil)
+	check("/live?game=palworld", nil, nil)
+	if got := strings.Count(s.file("calls"), "save list palworld") - before; got != 1 {
+		t.Errorf("the saves were read %d times", got)
+	}
+}
+
+func TestSpan(t *testing.T) {
+	for d, want := range map[time.Duration]string{
+		-time.Minute: "< 1 min", 5 * time.Minute: "5 min", 200 * time.Minute: "3 h 20 min", 52 * time.Hour: "2 d 4 h",
+	} {
+		if got := span(d); got != want {
+			t.Errorf("%v: got %q, want %q", d, got, want)
+		}
 	}
 }
