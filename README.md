@@ -63,3 +63,7 @@ After a change in the settings, run `nserv update`.
 - [How it works](docs/how-it-works.md): switch, nightly update, failures, folders
 - [Saves and backups](docs/saves.md)
 - [Development](docs/development.md): code, tests, releases, adding a game
+
+## License
+
+[MIT](LICENSE). It covers the code of `nserv`, not the games or the third-party container images.
