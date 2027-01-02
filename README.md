@@ -69,8 +69,8 @@ interrupted, and the games started without `nserv`.
 
 ## Saves and backups
 
-- A **save** is a playthrough with a name, such as `main` or `coop`. Each game has one active save,
-  the one it loads. The first one is called `main`.
+- A **save** is a playthrough with a name, such as `default` or `coop`. Each game has one active save,
+  the one it loads. The first one is called `default`.
 - A **backup** is a dated copy of a save, in
   `/srv/nserv/backups/<game>/<save>/`. An inactive save only exists
   as its latest backup.
@@ -88,8 +88,8 @@ the characters on each player's PC instead: see the README of the game.
 | `nserv save import <game> <save> [file]`   | Add a save from a file, without loading it        |
 | `nserv save delete <game> <save>`          | Delete an inactive save and its backups           |
 
-If the game is running, `use` and `new` restart it. If it does not start with the other save, the
-previous one is put back.
+If the game is running, `use`, `new` and `nserv restore` restart it. If it does not start with the
+other save or backup, the previous state is put back.
 
 If a change of save or a `restore` is interrupted, by a reboot for example, the game stays stopped and
 the next command that needs its save finishes the loading first. Run the same `save use` again, or
@@ -108,8 +108,10 @@ ssh <vps> nserv save import palworld coop < palworld.tar.gz
 world: the README of each game says which folder to send. It does not matter if that folder is inside
 another one.
 
-The last 7 backups of each save are kept, on the VPS only: download some from time to time. Backups
-made before a `restore` (`pre-restore-*`) are never deleted automatically.
+The last 7 backups of each save are kept, on the VPS only: download some from time to time. A
+`restore` first backs up the current state, as `pre-restore-*` until the game runs again, then as a
+regular backup. If this name remains, the `restore` was interrupted or the game could not be restarted:
+such an archive is never deleted automatically.
 
 Archives made before saves had names also contain the configuration, with its passwords. Share them
 through `save export`, which removes it, rather than by copying the files.

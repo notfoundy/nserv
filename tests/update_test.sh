@@ -70,7 +70,7 @@ if called ' (pull|up --detach)$'; then fail "nothing should start without an act
 touch "$STATE/running"
 update || fail "same version"
 called ' up --detach$' || fail "the game should restart"
-compgen -G "$TMP/srv/backups/demo/main/*.tar.gz" >/dev/null || fail "no backup"
+compgen -G "$TMP/srv/backups/demo/default/*.tar.gz" >/dev/null || fail "no backup"
 if called '^image rm'; then fail "the current image was removed"; fi
 
 echo sha256:v2 >"$STATE/remote"

@@ -70,7 +70,7 @@ backup_game() {
     info "Backup: $archive"
 }
 
-# Prunes the active save. pre-restore-* archives are never deleted automatically.
+# Prunes the active save. pre-restore-* archives, left by an interrupted restore, are never deleted.
 prune_backups() {
     local old keep="$BACKUP_KEEP"
     load_save "$1" || return 1
@@ -118,12 +118,21 @@ LOADING_SCRIPT='
         rm -rf .restore
     }
 
+    # The code 4 tells that the save in place was not touched.
+    loading=""
+    on_exit() {
+        code=$?
+        rm -rf .restore
+        [ "$code" = 0 ] || [ -n "$loading" ] || exit 4
+    }
+
     # load <save> <path...>
     load() {
         echo "$1" >.restore/save
         shift
         sync
         mv .restore .nserv-loading
+        loading=1
         finish "$@"
     }
 '
@@ -145,7 +154,7 @@ finish_loading() {
 }
 
 # extract_backup <game> <archive> <save>: puts an archive in place as the active save.
-# An incomplete archive never touches the saves.
+# An incomplete archive never touches the saves: it fails with the code 4.
 extract_backup() {
     local game="$1" archive="$2" save="$3"
     # shellcheck disable=SC2016
@@ -153,7 +162,7 @@ extract_backup() {
         save="$1"
         shift
         finish "$@"
-        trap "rm -rf .restore" EXIT
+        trap on_exit EXIT
         mkdir -p .restore/files
         tar -xzpf - -C .restore/files
         found=0
@@ -172,6 +181,7 @@ clear_save() {
         save="$1"
         shift
         finish "$@"
+        trap on_exit EXIT
         mkdir -p .restore/files
         load "$save" "$@"
     ' "$save" "${BACKUP_PATHS[@]}" </dev/null

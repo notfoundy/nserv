@@ -232,33 +232,14 @@ confirm() {
 cmd_restore() {
     parse_yes "$@"
     [[ ${#ARGS[@]} -eq 2 ]] || die "Usage: nserv restore <game> <archive> [--yes]"
-    local game="${ARGS[0]}" archive was_active=false
+    local game="${ARGS[0]}" archive
     require_game "$game"
     lock_save "$game"
     archive="$BACKUP_DIR/$game/$SAVE/${ARGS[1]}"
     [[ -f "$archive" ]] || archive="${ARGS[1]}"
     [[ -f "$archive" ]] || die "Archive not found in the active save, $SAVE: ${ARGS[1]}"
     gzip -t "$archive" || die "Corrupt archive: $archive"
-    load_active
-    repair_switch
-    ! is_active "$game" || was_active=true
-    load_backup_paths "$game"
-    ensure_helper
 
     confirm "Replace the save $SAVE of $game with $(basename "$archive")?" || die "Restore cancelled."
-
-    begin_operation restore "$game"
-    if $was_active; then stop_game "$game" || die "Cannot stop $game."; fi
-    if ! backup_game "$game" "pre-restore-"; then
-        if $was_active; then start_game "$game" || err "$game could not be restarted."; fi
-        die "Restore cancelled: the current state could not be backed up."
-    fi
-
-    if ! extract_backup "$game" "$archive" "$SAVE"; then
-        if $was_active; then start_game "$game" || err "$game could not be restarted."; fi
-        die "Restore failed."
-    fi
-    info "Save $SAVE of $game restored."
-    if $was_active; then start_game "$game" || die "$game fails to restart."; fi
-    end_operation
+    replace_save "$game" "$SAVE" "$archive" "pre-restore-"
 }

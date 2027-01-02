@@ -73,6 +73,14 @@ write_world() {
 
 world_is() { [[ "$(cat "$DATA/game/worlds/world" 2>/dev/null)" == "$1" ]] || fail "expected world: $1"; }
 active_is() { nserv save list demo; grep -qx "\* $1" "$TMP/out" || fail "expected active save: $1"; }
+nothing_tagged() {
+    if compgen -G "$BACKUPS/*/pre-restore-*" >/dev/null; then fail "a backup is still tagged"; fi
+}
+last_backup_is() {
+    local last
+    last="$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | sort | tail -n 1)"
+    [[ "$(tar -xzOf "$last" game/worlds/world)" == "$1" ]] || fail "expected last backup: $1"
+}
 count() { find "$1" -name '*.tar.gz' | wc -l; }
 
 # A backup made before named saves, with the configuration.
@@ -81,12 +89,13 @@ echo "password" >"$DATA/game/config"
 write_world old
 mkdir -p "$BACKUPS"
 tar -czf "$BACKUPS/20260101-050000.tar.gz" -C "$DATA" game
+cp "$BACKUPS/20260101-050000.tar.gz" "$TMP/old.tar.gz"
 
 nserv save list || fail "list"
-[[ -f "$BACKUPS/main/20260101-050000.tar.gz" ]] || fail "the old backup was not moved to main"
-active_is main
+[[ -f "$BACKUPS/default/20260101-050000.tar.gz" ]] || fail "the old backup was not moved to default"
+active_is default
 
-nserv save export demo main 20260101-050000.tar.gz || fail "export of an old backup"
+nserv save export demo default 20260101-050000.tar.gz || fail "export of an old backup"
 if grep -q config < <(tar -tzf "$TMP/out"); then fail "the configuration was exported"; fi
 
 # A new save is empty, and the configuration does not move.
@@ -99,11 +108,11 @@ active_is coop
 [[ ! -e "$DATA/game/worlds" && ! -e "$DATA/game/world id" ]] || fail "the new save is not empty"
 [[ "$(cat "$DATA/game/config")" == password ]] || fail "the configuration was lost"
 refused save new demo coop
-refused save new demo main
+refused save new demo default
 
 # Each save comes back as it was, without leftovers from the other one.
 write_world coop-1
-nserv save use demo main || fail "use main"
+nserv save use demo default || fail "use default"
 world_is main-1
 [[ "$(cat "$DATA/game/world id")" == id-main ]] || fail "the second path was not restored"
 nserv save use demo coop || fail "use coop"
@@ -112,20 +121,20 @@ world_is coop-1
 
 # A stopped game stays stopped, a crashed one is started again.
 nserv stop || fail "stop"
-nserv save use demo main || fail "use while stopped"
+nserv save use demo default || fail "use while stopped"
 [[ ! -e "$STATE/running" ]] || fail "the game was started"
 nserv switch demo || fail "start"
 rm "$STATE/running"
-nserv save use demo main || fail "use the active save"
+nserv save use demo default || fail "use the active save"
 nserv save use demo coop || fail "use after a crash"
 [[ -e "$STATE/running" ]] || fail "the crashed game was not started again"
-nserv save use demo main || fail "back to main after a crash"
+nserv save use demo default || fail "back to default after a crash"
 
 # A save that crashes the game is rolled back.
 echo coop-1 >"$STATE/broken-world"
 refused save use demo coop
 world_is main-1
-active_is main
+active_is default
 [[ -e "$STATE/running" ]] || fail "the game was not restarted after the rollback"
 rm "$STATE/broken-world"
 
@@ -134,7 +143,7 @@ touch "$STATE/run-fails"
 refused save use demo coop
 rm "$STATE/run-fails"
 world_is main-1
-active_is main
+active_is default
 
 # Export and import.
 write_world main-2
@@ -149,7 +158,7 @@ nserv save import demo copy <"$TMP/main.tar.gz" || fail "import from stdin"
 nserv save import demo copy2 "$TMP/main.tar.gz" || fail "import from a file"
 refused save import demo copy "$TMP/main.tar.gz"
 world_is main-2
-active_is main
+active_is default
 write_world main-3
 nserv save use demo copy || fail "use an imported save"
 world_is main-2
@@ -283,19 +292,59 @@ for game in "$REPO"/games/*/; do rm -r "$APP/games/$(basename "$game")"; done
 refused save new demo ../evil
 refused save import demo .hidden "$TMP/main.tar.gz"
 refused save use demo unknown
-refused save export demo main ../copy/x.tar.gz
+refused save export demo default ../copy/x.tar.gz
 
 # Restore acts on the active save only.
-nserv save use demo main || fail "back to main"
+nserv save use demo default || fail "back to default"
 world_is main-3
 refused restore demo 20260101-050000.tar.gz </dev/null
 world_is main-3
 nserv restore demo 20260101-050000.tar.gz --yes || fail "restore"
 world_is old
 [[ "$(cat "$DATA/game/config")" == password ]] || fail "restore touched the configuration"
-compgen -G "$BACKUPS/main/pre-restore-*.tar.gz" >/dev/null || fail "no pre-restore backup"
+nothing_tagged
+last_backup_is main-3
+
+# A backup that crashes the game, or that holds no save, is rolled back.
+write_world main-3b
+echo old >"$STATE/broken-world"
+refused restore demo 20260101-050000.tar.gz --yes
+grep -q 'Restore cancelled' "$TMP/err" || fail "no message about the rollback"
+world_is main-3b
+active_is default
+[[ -e "$STATE/running" ]] || fail "the game was not restarted after a failed restore"
+grep -qx 'operation=' "$TMP/var/state" || fail "the failed restore is still in progress"
+nothing_tagged
+last_backup_is main-3b
+rm "$STATE/broken-world"
+sleep 1 # The names of the backups are precise to the second.
+write_world main-3c
+: >"$STATE/calls"
+refused restore demo "$TMP/other.tar.gz" --yes
+world_is main-3c
+[[ -e "$STATE/running" ]] || fail "the game was not restarted after a bad archive"
+[[ "$(grep -c '^run .*:/data:rw' "$STATE/calls")" -eq 1 ]] || fail "an untouched save was loaded again"
+nothing_tagged
+last_backup_is main-3c
+
+# The previous state still crashes: its archive keeps the tag.
+echo main-3c >"$STATE/broken-world"
+refused restore demo "$TMP/other.tar.gz" --yes
+world_is main-3c
+compgen -G "$BACKUPS/default/pre-restore-*.tar.gz" >/dev/null || fail "the tag was removed without a restart"
+rm "$STATE/broken-world" "$BACKUPS/default"/pre-restore-*.tar.gz
+
+# A stopped game stays stopped. The rotation never deletes the archive before it is loaded.
+nserv stop || fail "stop before a restore"
+cp "$TMP/old.tar.gz" "$BACKUPS/default/20260101-050000.tar.gz"
+BACKUP_KEEP=1 nserv restore demo 20260101-050000.tar.gz --yes || fail "restore while stopped"
+world_is old
+[[ ! -e "$STATE/running" ]] || fail "restore started a stopped game"
+nothing_tagged
+[[ "$(count "$BACKUPS/default")" -eq 1 ]] || fail "no rotation after a restore"
+nserv switch demo || fail "start after a restore"
 nserv save use demo copy || fail "use after a restore"
-nserv save use demo main || fail "back to the restored save"
+nserv save use demo default || fail "back to the restored save"
 world_is old
 
 # nserv and its container killed while a save is loaded, just before a command of the container.
@@ -326,14 +375,14 @@ nothing_left() {
     [[ ! -e "$DATA/.restore" && ! -e "$DATA/.nserv-loading" ]] || fail "the loading left files behind"
 }
 
-nserv save use demo main || fail "main before the interruptions"
+nserv save use demo default || fail "default before the interruptions"
 write_world main-4
 echo id-4 >"$DATA/game/world id"
 nserv save new demo spare || fail "new save before the interruptions"
 write_world spare-1
 
 # Before the mark, nothing has changed.
-killed_before "mv .restore .nserv-loading" save use demo main
+killed_before "mv .restore .nserv-loading" save use demo default
 world_is spare-1
 active_is spare
 [[ ! -e "$STATE/running" ]] || fail "the game should be stopped"
@@ -349,14 +398,14 @@ for step in "touch .nserv-loading/cleared" \
     "mv .nserv-loading/files/game/world id game/world id" \
     "mv .nserv-loading/save .nserv-save" \
     "mv .nserv-loading .restore"; do
-    for resume in "save use demo main" "update" "switch demo" "backup demo" "save export demo"; do
-        killed_before "$step" save use demo main
-        active_is main
+    for resume in "save use demo default" "update" "switch demo" "backup demo" "save export demo"; do
+        killed_before "$step" save use demo default
+        active_is default
         # shellcheck disable=SC2086
         nserv $resume || fail "$resume after: $step"
         world_is main-4
         [[ "$(cat "$DATA/game/world id")" == id-4 ]] || fail "$resume after: $step: incomplete save"
-        active_is main
+        active_is default
         nothing_left
         case "$resume" in
             backup* | *export*) ;;
@@ -370,10 +419,10 @@ done
 export START_CHECK_SECONDS=1
 
 # As long as it cannot be finished, the game neither starts nor is backed up.
-killed_before "touch .nserv-loading/cleared" save use demo main
+killed_before "touch .nserv-loading/cleared" save use demo default
 backups="$(cd "$BACKUPS" && find . | sort)"
 touch "$STATE/run-fails"
-for command in "update" "backup demo" "save use demo main" "save export demo" "switch demo"; do
+for command in "update" "backup demo" "save use demo default" "save export demo" "switch demo"; do
     # shellcheck disable=SC2086
     refused $command
     [[ ! -e "$STATE/running" ]] || fail "$command started a half-loaded save"
@@ -388,9 +437,9 @@ refused save delete demo empty --yes
 active_is empty
 [[ ! -e "$DATA/game/worlds" ]] || fail "the interrupted new save is not empty"
 nothing_left
-nserv save use demo main || fail "main after an interrupted new save"
+nserv save use demo default || fail "default after an interrupted new save"
 world_is main-4
-archive="$(basename "$(find "$BACKUPS/main" -name '[0-9]*.tar.gz' | sort | tail -n 1)")"
+archive="$(basename "$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | sort | tail -n 1)")"
 write_world main-5
 killed_before "touch .nserv-loading/cleared" restore demo "$archive" --yes
 nserv switch demo || fail "switch after an interrupted restore"
@@ -400,27 +449,27 @@ for save in spare empty; do nserv save delete demo "$save" --yes || fail "delete
 
 # Rotation: per save, and never the last backup.
 for day in 1 2 3 4 5 6 7 8 9; do
-    cp "$TMP/main.tar.gz" "$BACKUPS/main/2026020$day-050000.tar.gz"
+    cp "$TMP/main.tar.gz" "$BACKUPS/default/2026020$day-050000.tar.gz"
 done
 before="$(count "$BACKUPS/copy")"
 nserv backup demo || fail "backup"
-[[ "$(find "$BACKUPS/main" -name '[0-9]*.tar.gz' | wc -l)" -eq 7 ]] || fail "rotation"
+[[ "$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | wc -l)" -eq 7 ]] || fail "rotation"
 [[ "$(count "$BACKUPS/copy")" -eq "$before" ]] || fail "the rotation touched another save"
 BACKUP_KEEP=0 nserv backup demo || fail "backup without rotation"
-[[ "$(find "$BACKUPS/main" -name '[0-9]*.tar.gz' | wc -l)" -eq 1 ]] || fail "the last backup was deleted"
+[[ "$(find "$BACKUPS/default" -name '[0-9]*.tar.gz' | wc -l)" -eq 1 ]] || fail "the last backup was deleted"
 
 nserv save list --json || fail "list --json"
 python3 - "$TMP/out" <<'PY' || fail "unexpected JSON"
 import json, sys
 game, = json.load(open(sys.argv[1]))["games"]
 saves = {s["name"]: s for s in game["saves"]}
-assert game["name"] == "demo" and set(saves) == {"main", "coop", "copy", "copy2"}
-assert [n for n, s in saves.items() if s["active"]] == ["main"]
+assert game["name"] == "demo" and set(saves) == {"default", "coop", "copy", "copy2"}
+assert [n for n, s in saves.items() if s["active"]] == ["default"]
 backup = saves["copy2"]["backups"][0]
 assert backup["file"].endswith(".tar.gz") and backup["bytes"] > 0 and backup["time"] > 0
 PY
 
-refused save delete demo main --yes
+refused save delete demo default --yes
 refused save delete demo copy </dev/null
 nserv save delete demo copy --yes || fail "delete"
 [[ ! -e "$BACKUPS/copy" ]] || fail "the save was not deleted"

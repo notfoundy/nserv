@@ -2,7 +2,7 @@
 # Named saves. The active one is in $DATA_DIR/<game>/, the others only exist as their latest backup in
 # $BACKUP_DIR/<game>/<save>/.
 
-DEFAULT_SAVE=main
+DEFAULT_SAVE=default
 
 save_usage() {
     cat <<'USAGE'
@@ -201,42 +201,69 @@ put_save() {
     if [[ -n "$3" ]]; then extract_backup "$1" "$3" "$2"; else clear_save "$1" "$2"; fi
 }
 
+# replace_save <game> <save> <archive> [tag]: loads a save in place of the active one, which comes back if
+# the game does not start. With a tag, it goes back to a backup of the same save: the tag marks the
+# backup of the current state until the game runs again.
 replace_save() {
-    local game="$1" target="$2" archive="$3" previous="$SAVE" previous_archive was_active=false
+    local game="$1" target="$2" archive="$3" tag="${4:-}" previous="$SAVE" previous_archive was_active=false
+    local operation=save loaded="$2" code=0
+    [[ -z "$tag" ]] || operation=restore loaded="$(basename "$archive")"
     load_active
     repair_switch
     ! is_active "$game" || was_active=true
     load_backup_paths "$game"
     ensure_helper
 
-    begin_operation save "$game"
+    begin_operation "$operation" "$game"
     if $was_active; then stop_game "$game" || die "Cannot stop $game."; fi
-    if ! backup_game "$game"; then
+    if ! backup_game "$game" "$tag"; then
         if $was_active; then start_game "$game" || err "$game could not be restarted."; fi
         die "Nothing was changed: the save $previous could not be backed up."
     fi
     previous_archive="$BACKUP_ARCHIVE"
-    prune_backups "$game"
+    # With a tag, the rotation waits: it could delete the archive to load.
+    [[ -n "$tag" ]] || prune_backups "$game"
 
-    if ! put_save "$game" "$target" "$archive"; then
+    put_save "$game" "$target" "$archive" || code=$?
+    if [[ $code -ne 0 ]]; then
         restore_previous
     elif $was_active && ! start_game "$game"; then
         stop_game "$game" || true
         restore_previous
     fi
+    remove_tag
     # An empty save has no backup yet: its folder makes it appear in the list once inactive.
     mkdir -p "$BACKUP_DIR/$game/$target"
     end_operation
-    info "$target is now the active save of $game."
+    if [[ -n "$tag" ]]; then
+        info "Save $target of $game restored."
+    else
+        info "$target is now the active save of $game."
+    fi
 }
 
 # Uses the variables of replace_save.
 restore_previous() {
-    err "$target could not be loaded, going back to $previous"
-    put_save "$game" "$previous" "$previous_archive" ||
+    err "$loaded could not be loaded, going back to ${tag:+the previous state of }$previous"
+    # The code 4 means that the previous save is still in place.
+    [[ $code -eq 4 ]] || put_save "$game" "$previous" "$previous_archive" ||
         die "$previous could not be put back either. Its backups are in $BACKUP_DIR/$game/$previous/."
     if $was_active; then start_game "$game" || die "$previous is back, but $game fails to restart."; fi
+    remove_tag
+    [[ -z "$tag" ]] || die "Restore cancelled, $previous is back as it was."
     die "$previous is still the active save of $game."
+}
+
+# Uses the variables of replace_save. The tagged archive becomes a regular backup.
+remove_tag() {
+    local name
+    [[ -n "$tag" && -n "$previous_archive" ]] || return 0
+    name="$(basename "$previous_archive")"
+    if mv "$previous_archive" "$(dirname "$previous_archive")/${name#"$tag"}"; then
+        prune_backups "$game" || true
+    else
+        err "$name could not be renamed."
+    fi
 }
 
 save_export() {
