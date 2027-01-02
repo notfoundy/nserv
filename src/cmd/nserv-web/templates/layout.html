@@ -15,12 +15,19 @@
 {{define "sidebar"}}<header class="sidebar">
 <a class="brand" href="/">nserv</a>
 <nav aria-label="Main">
+<div class="group">
 <a href="/"{{if eq .Current "games"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h10a5 5 0 0 1 5 5v2a3.5 3.5 0 0 1-6.5 1.8L15 15H9l-.5.8A3.5 3.5 0 0 1 2 14v-2a5 5 0 0 1 5-5zM8 9.5v3M6.5 11h3M16 11h.01"/></svg>Games</a>
-{{range .Games}}<a class="sub" href="/games/{{.Name}}"{{if eq $.Current (print "game:" .Name)}} aria-current="page"{{end}}>{{.Name | label}}{{template "dot" (dot . $.Active false)}}</a>
-{{end}}<a href="/monitoring"{{if eq .Current "monitoring"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg>Monitoring</a>
+{{if .Games}}<button type="button" id="toggle-games" class="quiet" aria-label="List of games" aria-controls="sidebar-games" aria-expanded="true" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>{{end}}
+</div>
+{{if .Games}}<ul id="sidebar-games" class="sub">
+{{range .Games}}<li><a href="/games/{{.Name}}"{{if eq $.Current (print "game:" .Name)}} aria-current="page"{{end}}><img src="/games/{{.Name}}/icon" alt="" width="20" height="20">{{.Name | label}}{{template "dot" (dot . $.Active false)}}</a></li>
+{{end}}</ul>{{end}}
+<a href="/monitoring"{{if eq .Current "monitoring"}} aria-current="page"{{end}}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h4l3-8 6 16 3-8h4"/></svg>Monitoring</a>
 </nav>
-<form method="post" action="/logout"><button class="quiet">Log out</button></form>
-</header>{{end}}
+<form method="post" action="/logout"><button class="quiet"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4M15 8l4 4-4 4M19 12H9"/></svg>Log out</button></form>
+</header>
+{{/* Not deferred: a closed list must not show up first. */}}
+<script src="/static/sidebar.js?v={{assets}}"></script>{{end}}
 
 {{/* The state of the active game in the sidebar. The answers to htmx replace it with "dots". */}}
 {{define "dot"}}<span id="dot-{{.Game.Name}}"{{if .Swap}} hx-swap-oob="true"{{end}} {{if .Active}}class="phase {{.Game.Phase | phase | class}}" role="img" aria-label="{{phase .Game.Phase}}"{{else}}hidden{{end}}></span>{{end}}

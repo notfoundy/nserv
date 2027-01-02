@@ -166,14 +166,17 @@ func (a *App) game(w http.ResponseWriter, r *http.Request) {
 	a.renderTab(w, r, game, tab, nil)
 }
 
-func (a *App) cover(w http.ResponseWriter, r *http.Request) {
-	name, ok := a.knownGame(w, r)
-	if !ok {
-		return
+// image serves one of the images of a game.
+func (a *App) image(path func(nserv.Game) string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name, ok := a.knownGame(w, r)
+		if !ok {
+			return
+		}
+		game, _ := a.lastKnown.Load().Find(name)
+		w.Header().Set("Cache-Control", "private, max-age=86400")
+		http.ServeFile(w, r, path(game))
 	}
-	game, _ := a.lastKnown.Load().Find(name)
-	w.Header().Set("Cache-Control", "private, max-age=86400")
-	http.ServeFile(w, r, game.Cover)
 }
 
 // renderTab answers with the whole page, or only with the tab if htmx asks for it.

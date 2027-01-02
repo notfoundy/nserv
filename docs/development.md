@@ -37,7 +37,7 @@ Create `games/<game>/`, then run `./install.sh`:
 | `.env.example` | Settings, without secrets                                                          |
 | `backup-paths` | Files of the save in the data folder, one path per line, without the configuration |
 | `label`        | Name shown to people, on one line                                                  |
-| `icon.jpg`     | Small square icon from the Steam library, 256 KiB at most                          |
+| `icon.jpg`     | Small square icon from the Steam library, 256 KiB at most, for the bot and the web |
 | `cover.jpg`    | Wide image from the Steam store, 460×215, shown by the web interface               |
 | `import.sh`    | Optional: finds the save in an archive that `nserv` did not export                 |
 

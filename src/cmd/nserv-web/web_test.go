@@ -23,7 +23,7 @@ cd "$(dirname "$0")"
 echo "$*" >>calls
 case "$*" in
 "status --json") echo '{"busy":false,"active":"palworld","operation":null,"games":[
-	{"name":"palworld","label":"Pal & World","cover":"'"$PWD"'/cover.jpg","state":"running","health":"healthy","restarts":0},
+	{"name":"palworld","label":"Pal & World","icon":"'"$PWD"'/icon.jpg","cover":"'"$PWD"'/cover.jpg","state":"running","health":"healthy","restarts":0},
 	{"name":"windrose","state":"absent","health":"none","restarts":0}]}' ;;
 "save list"*) echo '{"games":[{"name":"palworld","saves":[
 	{"id":"default","label":"main","active":true,"backups":[{"file":"20270101-050000.tar.gz","bytes":2048,"time":1798779600}]},
@@ -122,7 +122,7 @@ func (s *site) called(command string) bool {
 
 func TestEverythingNeedsALogin(t *testing.T) {
 	s := newSite(t)
-	for _, target := range []string{"GET /", "GET /live", "GET /monitoring", "GET /games/palworld/saves", "GET /games/palworld/cover", "POST /stop",
+	for _, target := range []string{"GET /", "GET /live", "GET /monitoring", "GET /games/palworld/saves", "GET /games/palworld/cover", "GET /games/palworld/icon", "POST /stop",
 		"GET /games/palworld/saves/default/export", "POST /games/palworld/saves/import"} {
 		method, path, _ := strings.Cut(target, " ")
 		r, _ := http.NewRequest(method, s.server.URL+path, nil)
@@ -215,8 +215,10 @@ func TestOtherSitesAreRefused(t *testing.T) {
 
 func TestPages(t *testing.T) {
 	s := newSite(t)
-	if err := os.WriteFile(filepath.Join(s.dir, "cover.jpg"), []byte("cover content"), 0o600); err != nil {
-		t.Fatal(err)
+	for _, image := range []string{"cover", "icon"} {
+		if err := os.WriteFile(filepath.Join(s.dir, image+".jpg"), []byte(image+" content"), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	for _, test := range []struct {
 		path string
@@ -227,7 +229,9 @@ func TestPages(t *testing.T) {
 			`src="/games/palworld/cover"`, `src="/games/windrose/cover"`, `id="dot-palworld" class="phase running"`}},
 		{"/live", 200, []string{`id="dot-palworld" hx-swap-oob="true" class="phase running"`}},
 		{"/games/palworld/cover", 200, []string{"cover content"}},
+		{"/games/palworld/icon", 200, []string{"icon content"}},
 		{"/games/nothing/cover", 404, nil},
+		{"/games/nothing/icon", 404, nil},
 		{"/games/palworld", 303, nil},
 		{"/games/palworld/saves", 200, []string{"In use", "1 backup<", "2 kB", "/games/palworld/saves/0123abcd/use", "<h2>Léa &lt;b&gt; &amp; &#34;co&#34; #2</h2>"}},
 		{"/games/palworld/logs", 200, []string{"&lt;script&gt;"}},
@@ -237,7 +241,8 @@ func TestPages(t *testing.T) {
 		{"/static/htmx.min.js", 200, nil},
 		{"/static/login.js", 200, nil},
 		{"/static/monitoring.js", 200, nil},
-		{"/monitoring", 200, []string{"Busiest thread", "No data.", `href="/games/palworld"`}},
+		{"/static/sidebar.js", 200, nil},
+		{"/monitoring", 200, []string{"Busiest thread", "No data.", `href="/games/palworld"`, `src="/games/palworld/icon"`}},
 		{"/monitoring?range=nothing", 200, []string{`range=15m" aria-current="page"`}},
 	} {
 		response, body := s.do("GET", test.path, nil, nil)
